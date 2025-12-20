@@ -47,6 +47,7 @@ export function MediaProvider({ children, pc }: MediaProviderProps) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useMediaContext() {
   const context = useContext(MediaContext);
   if (!context) {

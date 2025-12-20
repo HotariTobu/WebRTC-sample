@@ -65,7 +65,7 @@ export function usePerfectNegotiation({
       setMakingOffer(false);
       makingOfferRef.current = false;
     }
-  }, []);
+  }, [getPcRef, sendSignalingMessageRef]);
 
   // Handle incoming signaling messages
   const handleSignalingMessage = useCallback(
@@ -127,7 +127,7 @@ export function usePerfectNegotiation({
         console.error('[handleSignalingMessage] Signaling message handling failed:', err);
       }
     },
-    []
+    [getPcRef, politeRef, sendSignalingMessageRef]
   );
 
   return {

@@ -110,7 +110,7 @@ export function useSignaling(options: UseSignalingOptions = {}): UseSignalingRet
         setRemotePeers([]);
       };
     },
-    [serverUrl]
+    [serverUrl, onMessageRef, onPeerJoinedRef, onPeerLeftRef, onErrorRef]
   );
 
   // Disconnect from the signaling server

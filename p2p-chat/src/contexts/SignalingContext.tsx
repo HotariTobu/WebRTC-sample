@@ -2,12 +2,12 @@ import {
   createContext,
   useCallback,
   useContext,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { useSignaling } from '@/hooks/useSignaling';
 import { useManualSignaling } from '@/hooks/useManualSignaling';
+import { useLatestRef } from '@/hooks/useLatestRef';
 import { waitForIceGathering } from '@/utils';
 import type { SignalingMessage, SignalingMode } from '@/types/signaling';
 
@@ -64,8 +64,7 @@ export function SignalingProvider({
   const [manualIsGathering, setManualIsGathering] = useState(false);
 
   // Refs for callbacks
-  const onSignalingMessageRef = useRef(onSignalingMessage);
-  onSignalingMessageRef.current = onSignalingMessage;
+  const onSignalingMessageRef = useLatestRef(onSignalingMessage);
 
   // WebSocket signaling
   const signaling = useSignaling({
@@ -211,6 +210,7 @@ export function SignalingProvider({
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useSignalingContext() {
   const context = useContext(SignalingContext);
   if (!context) {

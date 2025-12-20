@@ -36,6 +36,7 @@ export function usePeerConnection(
   } = options;
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
+  const [pc, setPc] = useState<RTCPeerConnection | null>(null);
   const [connectionState, setConnectionState] = useState<ConnectionState>('new');
   const [iceGatheringState, setIceGatheringState] =
     useState<RTCIceGatheringState>('new');
@@ -69,70 +70,72 @@ export function usePeerConnection(
     }
 
     const rtcConfig = getRTCConfiguration(config);
-    const pc = new RTCPeerConnection(rtcConfig);
-    pcRef.current = pc;
+    const newPc = new RTCPeerConnection(rtcConfig);
+    pcRef.current = newPc;
+    setPc(newPc);
 
     // Connection state change handler
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'closed') return;
-      const state = pc.connectionState as ConnectionState;
+    newPc.onconnectionstatechange = () => {
+      if (newPc.connectionState === 'closed') return;
+      const state = newPc.connectionState as ConnectionState;
       setConnectionState(state);
       onConnectionStateChangeRef.current?.(state);
     };
 
     // ICE gathering state change handler
-    pc.onicegatheringstatechange = () => {
-      if (pc.connectionState === 'closed') return;
-      setIceGatheringState(pc.iceGatheringState);
+    newPc.onicegatheringstatechange = () => {
+      if (newPc.connectionState === 'closed') return;
+      setIceGatheringState(newPc.iceGatheringState);
     };
 
     // Signaling state change handler
-    pc.onsignalingstatechange = () => {
-      if (pc.signalingState === 'closed') return;
-      setSignalingState(pc.signalingState);
+    newPc.onsignalingstatechange = () => {
+      if (newPc.signalingState === 'closed') return;
+      setSignalingState(newPc.signalingState);
     };
 
     // ICE candidate handler
-    pc.onicecandidate = (event) => {
-      if (pc.connectionState === 'closed') return;
+    newPc.onicecandidate = (event) => {
+      if (newPc.connectionState === 'closed') return;
       onIceCandidateRef.current?.(event.candidate);
     };
 
     // Track handler (for receiving remote media)
-    pc.ontrack = (event) => {
-      if (pc.connectionState === 'closed') return;
+    newPc.ontrack = (event) => {
+      if (newPc.connectionState === 'closed') return;
       onTrackRef.current?.(event);
     };
 
     // Data channel handler (for receiving data channels)
-    pc.ondatachannel = (event) => {
-      if (pc.connectionState === 'closed') return;
+    newPc.ondatachannel = (event) => {
+      if (newPc.connectionState === 'closed') return;
       onDataChannelRef.current?.(event);
     };
 
     // Negotiation needed handler
-    pc.onnegotiationneeded = () => {
-      if (pc.signalingState === 'closed') return;
+    newPc.onnegotiationneeded = () => {
+      if (newPc.signalingState === 'closed') return;
       onNegotiationNeededRef.current?.();
     };
 
     // ICE connection state change handler
-    pc.oniceconnectionstatechange = () => {
-      console.log('ICE connection state:', pc.iceConnectionState);
+    newPc.oniceconnectionstatechange = () => {
+      console.log('ICE connection state:', newPc.iceConnectionState);
     };
 
     setConnectionState('new');
     setIceGatheringState('new');
     setSignalingState('stable');
 
-    return pc;
-  }, [config, clearEventHandlers]);
+    return newPc;
+  }, [config, clearEventHandlers, onConnectionStateChangeRef, onDataChannelRef, onIceCandidateRef, onNegotiationNeededRef, onTrackRef]);
 
   const closeConnection = useCallback(() => {
     if (pcRef.current) {
       clearEventHandlers(pcRef.current);
       pcRef.current.close();
       pcRef.current = null;
+      setPc(null);
       setConnectionState('closed');
       setIceGatheringState('new');
       setSignalingState('stable');
@@ -154,7 +157,7 @@ export function usePeerConnection(
   const getPc = useCallback(() => pcRef.current, []);
 
   return {
-    pc: pcRef.current,
+    pc,
     getPc,
     connectionState,
     iceGatheringState,

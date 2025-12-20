@@ -519,6 +519,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useConnectionContext() {
   const context = useContext(ConnectionContext);
   if (!context) {

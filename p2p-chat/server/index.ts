@@ -80,7 +80,7 @@ const server = Bun.serve<PeerData>({
   },
 
   websocket: {
-    open(ws) {
+    open() {
       console.log('Client connected');
     },
 
@@ -103,7 +103,7 @@ const server = Bun.serve<PeerData>({
       }
     },
 
-    drain(ws) {
+    drain() {
       console.log('WebSocket backpressure relieved');
     },
   },

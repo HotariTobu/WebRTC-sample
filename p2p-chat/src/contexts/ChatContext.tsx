@@ -37,6 +37,7 @@ export function ChatProvider({ children, pc }: ChatProviderProps) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useChatContext() {
   const context = useContext(ChatContext);
   if (!context) {

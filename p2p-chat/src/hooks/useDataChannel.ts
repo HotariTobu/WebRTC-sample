@@ -27,6 +27,7 @@ export function useDataChannel({
 }: UseDataChannelOptions): UseDataChannelReturn {
   const channelConfig = { ...defaultDataChannelConfig, ...config };
   const channelRef = useRef<RTCDataChannel | null>(null);
+  const [channel, setChannelValue] = useState<RTCDataChannel | null>(null);
   const [channelState, setChannelState] = useState<RTCDataChannelState | 'none'>('none');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const messageQueueRef = useRef<string[]>([]);
@@ -91,22 +92,24 @@ export function useDataChannel({
     const connection = peerConnection || pc;
     if (!connection) return null;
 
-    const channel = connection.createDataChannel(
+    const newChannel = connection.createDataChannel(
       channelConfig.label,
       channelConfig.options
     );
 
-    channelRef.current = channel;
-    setupChannelHandlers(channel);
+    channelRef.current = newChannel;
+    setChannelValue(newChannel);
+    setupChannelHandlers(newChannel);
 
-    return channel;
+    return newChannel;
   }, [pc, channelConfig.label, channelConfig.options, setupChannelHandlers]);
 
   // Set an existing channel (received from remote)
   const setChannel = useCallback(
-    (channel: RTCDataChannel) => {
-      channelRef.current = channel;
-      setupChannelHandlers(channel);
+    (newChannel: RTCDataChannel) => {
+      channelRef.current = newChannel;
+      setChannelValue(newChannel);
+      setupChannelHandlers(newChannel);
     },
     [setupChannelHandlers]
   );
@@ -152,7 +155,7 @@ export function useDataChannel({
   }, []);
 
   return {
-    channel: channelRef.current,
+    channel,
     channelState,
     messages,
     sendMessage,

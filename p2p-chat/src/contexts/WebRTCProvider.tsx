@@ -10,6 +10,7 @@ export function WebRTCProvider({ children }: WebRTCProviderProps) {
 }
 
 // Backward-compatible unified hook
+// eslint-disable-next-line react-refresh/only-export-components
 export function useWebRTCContext() {
   return useConnectionContext();
 }
