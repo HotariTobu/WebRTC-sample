@@ -17,3 +17,8 @@ export {
   defaultSignalingConfig,
   getSignalingServerUrl,
 } from './signaling.config';
+
+export {
+  type DataChannelConfig,
+  defaultDataChannelConfig,
+} from './dataChannel.config';

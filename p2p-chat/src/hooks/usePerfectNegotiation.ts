@@ -1,13 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useLatestRef } from './useLatestRef';
 
-interface SendSignalingMessage {
-  (message: { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }): void;
-}
+/**
+ * Function type for sending signaling messages.
+ */
+export type SignalingMessageSender = (message: {
+  description?: RTCSessionDescriptionInit;
+  candidate?: RTCIceCandidateInit;
+}) => void;
 
 interface UsePerfectNegotiationOptions {
   getPc: () => RTCPeerConnection | null;
   polite: boolean;
-  sendSignalingMessage: SendSignalingMessage;
+  sendSignalingMessage: SignalingMessageSender;
 }
 
 interface UsePerfectNegotiationReturn {
@@ -27,28 +32,12 @@ export function usePerfectNegotiation({
   const [makingOffer, setMakingOffer] = useState(false);
   const ignoreOfferRef = useRef(false);
   const isSettingRemoteAnswerPendingRef = useRef(false);
+  const makingOfferRef = useRef(false); // Manually managed for immediate updates
 
   // Keep refs for latest values to avoid stale closures
-  const getPcRef = useRef(getPc);
-  const politeRef = useRef(polite);
-  const sendSignalingMessageRef = useRef(sendSignalingMessage);
-  const makingOfferRef = useRef(makingOffer);
-
-  useEffect(() => {
-    getPcRef.current = getPc;
-  }, [getPc]);
-
-  useEffect(() => {
-    politeRef.current = polite;
-  }, [polite]);
-
-  useEffect(() => {
-    sendSignalingMessageRef.current = sendSignalingMessage;
-  }, [sendSignalingMessage]);
-
-  useEffect(() => {
-    makingOfferRef.current = makingOffer;
-  }, [makingOffer]);
+  const getPcRef = useLatestRef(getPc);
+  const politeRef = useLatestRef(polite);
+  const sendSignalingMessageRef = useLatestRef(sendSignalingMessage);
 
   // Handle negotiation needed event
   const handleNegotiationNeeded = useCallback(async () => {

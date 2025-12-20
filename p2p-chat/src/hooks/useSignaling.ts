@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSignalingServerUrl } from '@/config';
 import type { SignalingMessage } from '@/types/signaling';
+import { useLatestRef } from './useLatestRef';
 
 interface UseSignalingOptions {
   serverUrl?: string;
@@ -37,15 +38,10 @@ export function useSignaling(options: UseSignalingOptions = {}): UseSignalingRet
   const [remotePeers, setRemotePeers] = useState<string[]>([]);
 
   // Keep refs for callbacks to avoid stale closures
-  const onMessageRef = useRef(onMessage);
-  const onPeerJoinedRef = useRef(onPeerJoined);
-  const onPeerLeftRef = useRef(onPeerLeft);
-  const onErrorRef = useRef(onError);
-
-  useEffect(() => { onMessageRef.current = onMessage; }, [onMessage]);
-  useEffect(() => { onPeerJoinedRef.current = onPeerJoined; }, [onPeerJoined]);
-  useEffect(() => { onPeerLeftRef.current = onPeerLeft; }, [onPeerLeft]);
-  useEffect(() => { onErrorRef.current = onError; }, [onError]);
+  const onMessageRef = useLatestRef(onMessage);
+  const onPeerJoinedRef = useLatestRef(onPeerJoined);
+  const onPeerLeftRef = useLatestRef(onPeerLeft);
+  const onErrorRef = useLatestRef(onError);
 
   // Send a message through WebSocket
   const send = useCallback((message: object) => {

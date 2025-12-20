@@ -16,6 +16,7 @@ import { useManualSignaling } from '@/hooks/useManualSignaling';
 import { usePerfectNegotiation } from '@/hooks/usePerfectNegotiation';
 import { generatePeerId, addTracksWithDeduplication, waitForIceGathering } from '@/utils';
 import type { ChatMessage, SignalingMessage, SignalingMode, ConnectionState } from '@/types/signaling';
+import type { Result, WebRTCError } from '@/types/result';
 
 interface ConnectionContextValue {
   // Connection state
@@ -44,7 +45,7 @@ interface ConnectionContextValue {
   remoteStream: MediaStream | null;
   isAudioEnabled: boolean;
   isVideoEnabled: boolean;
-  startMedia: () => Promise<MediaStream | null>;
+  startMedia: () => Promise<Result<MediaStream, WebRTCError>>;
   stopMedia: () => void;
   toggleAudio: () => void;
   toggleVideo: () => void;
@@ -62,7 +63,7 @@ interface ConnectionContextValue {
   generateOffer: () => Promise<string | null>;
   generateAnswer: () => Promise<string | null>;
   applyRemoteSDP: (sdp: string) => Promise<boolean>;
-  addRemoteCandidate: (candidateJson: string) => Promise<boolean>;
+  addRemoteCandidate: (candidateJson: string) => Promise<Result<void, WebRTCError>>;
 
   // Incoming call
   incomingCall: { from: string; sdp: RTCSessionDescriptionInit } | null;
@@ -233,9 +234,9 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         dataChannel.createChannel(pc);
       }
 
-      const stream = await media.startMedia();
-      if (stream) {
-        addTracksWithDeduplication(pc, stream);
+      const mediaResult = await media.startMedia();
+      if (mediaResult.success) {
+        addTracksWithDeduplication(pc, mediaResult.data);
       }
 
       const offer = await pc.createOffer();
@@ -264,9 +265,9 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         pc = webrtc.createConnection();
       }
 
-      const stream = await media.startMedia();
-      if (stream) {
-        addTracksWithDeduplication(pc, stream);
+      const mediaResult = await media.startMedia();
+      if (mediaResult.success) {
+        addTracksWithDeduplication(pc, mediaResult.data);
       }
 
       const answer = await pc.createAnswer();
@@ -360,8 +361,9 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         dataChannel.createChannel(pc);
 
         console.log('[callPeer] Starting media');
-        const stream = await media.startMedia();
-        if (stream) {
+        const mediaResult = await media.startMedia();
+        if (mediaResult.success) {
+          const stream = mediaResult.data;
           console.log('[callPeer] Adding tracks:', stream.getTracks().length);
           stream.getTracks().forEach((track) => {
             pc.addTrack(track, stream);
@@ -396,8 +398,9 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       const pc = webrtc.createConnection();
 
       console.log('[answerCall] Starting media');
-      const stream = await media.startMedia();
-      if (stream) {
+      const mediaResult = await media.startMedia();
+      if (mediaResult.success) {
+        const stream = mediaResult.data;
         console.log('[answerCall] Adding tracks:', stream.getTracks().length);
         stream.getTracks().forEach((track) => {
           pc.addTrack(track, stream);

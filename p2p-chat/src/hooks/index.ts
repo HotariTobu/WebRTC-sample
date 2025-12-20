@@ -8,3 +8,4 @@ export { useDataChannel } from './useDataChannel';
 export { useMediaStream } from './useMediaStream';
 export { useIceGathering } from './useIceGathering';
 export { useTracksManager } from './useTracksManager';
+export { useLatestRef } from './useLatestRef';

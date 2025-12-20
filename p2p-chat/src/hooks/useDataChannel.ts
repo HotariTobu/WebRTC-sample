@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatMessage } from '@/types/signaling';
+import { defaultDataChannelConfig, type DataChannelConfig } from '@/config/dataChannel.config';
 
 interface UseDataChannelOptions {
   pc: RTCPeerConnection | null;
-  channelLabel?: string;
+  config?: Partial<DataChannelConfig>;
 }
 
 interface UseDataChannelReturn {
@@ -22,8 +23,9 @@ function generateMessageId(): string {
 
 export function useDataChannel({
   pc,
-  channelLabel = 'chat',
+  config,
 }: UseDataChannelOptions): UseDataChannelReturn {
+  const channelConfig = { ...defaultDataChannelConfig, ...config };
   const channelRef = useRef<RTCDataChannel | null>(null);
   const [channelState, setChannelState] = useState<RTCDataChannelState | 'none'>('none');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -89,15 +91,16 @@ export function useDataChannel({
     const connection = peerConnection || pc;
     if (!connection) return null;
 
-    const channel = connection.createDataChannel(channelLabel, {
-      ordered: true, // Guarantee message order
-    });
+    const channel = connection.createDataChannel(
+      channelConfig.label,
+      channelConfig.options
+    );
 
     channelRef.current = channel;
     setupChannelHandlers(channel);
 
     return channel;
-  }, [pc, channelLabel, setupChannelHandlers]);
+  }, [pc, channelConfig.label, channelConfig.options, setupChannelHandlers]);
 
   // Set an existing channel (received from remote)
   const setChannel = useCallback(

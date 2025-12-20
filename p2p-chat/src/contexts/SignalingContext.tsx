@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { useSignaling } from '@/hooks/useSignaling';
 import { useManualSignaling } from '@/hooks/useManualSignaling';
+import { waitForIceGathering } from '@/utils';
 import type { SignalingMessage, SignalingMode } from '@/types/signaling';
 
 interface SignalingContextValue {
@@ -216,32 +217,4 @@ export function useSignalingContext() {
     throw new Error('useSignalingContext must be used within a SignalingProvider');
   }
   return context;
-}
-
-// Helper function to wait for ICE gathering
-function waitForIceGathering(
-  pc: RTCPeerConnection,
-  timeout = 5000
-): Promise<void> {
-  return new Promise((resolve) => {
-    if (pc.iceGatheringState === 'complete') {
-      resolve();
-      return;
-    }
-
-    const timeoutId = setTimeout(() => {
-      pc.removeEventListener('icegatheringstatechange', checkState);
-      resolve();
-    }, timeout);
-
-    const checkState = () => {
-      if (pc.iceGatheringState === 'complete') {
-        clearTimeout(timeoutId);
-        pc.removeEventListener('icegatheringstatechange', checkState);
-        resolve();
-      }
-    };
-
-    pc.addEventListener('icegatheringstatechange', checkState);
-  });
 }

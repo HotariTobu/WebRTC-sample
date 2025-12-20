@@ -1,5 +1,12 @@
 import { useCallback, useState } from 'react';
 import { waitForIceGathering } from '@/utils';
+import {
+  type Result,
+  type WebRTCError,
+  success,
+  failure,
+  createWebRTCError,
+} from '@/types/result';
 
 interface UseManualSignalingOptions {
   pc: RTCPeerConnection | null;
@@ -10,10 +17,10 @@ interface UseManualSignalingReturn {
   localSDP: string;
   iceCandidates: RTCIceCandidateInit[];
   isGathering: boolean;
-  generateOffer: () => Promise<string | null>;
-  generateAnswer: () => Promise<string | null>;
-  applyRemoteSDP: (sdp: string) => Promise<boolean>;
-  addRemoteCandidate: (candidateJson: string) => Promise<boolean>;
+  generateOffer: () => Promise<Result<string, WebRTCError>>;
+  generateAnswer: () => Promise<Result<string, WebRTCError>>;
+  applyRemoteSDP: (sdp: string) => Promise<Result<void, WebRTCError>>;
+  addRemoteCandidate: (candidateJson: string) => Promise<Result<void, WebRTCError>>;
   collectIceCandidate: (candidate: RTCIceCandidate) => void;
   clearState: () => void;
 }
@@ -27,8 +34,10 @@ export function useManualSignaling({
   const [isGathering, setIsGathering] = useState(false);
 
   // Generate an offer and return it as JSON string
-  const generateOffer = useCallback(async (): Promise<string | null> => {
-    if (!pc) return null;
+  const generateOffer = useCallback(async (): Promise<Result<string, WebRTCError>> => {
+    if (!pc) {
+      return failure(createWebRTCError('PEER_CONNECTION_FAILED', 'No peer connection available'));
+    }
 
     try {
       setIsGathering(true);
@@ -44,17 +53,19 @@ export function useManualSignaling({
       setLocalSDP(sdpJson);
       setIsGathering(false);
 
-      return sdpJson;
+      return success(sdpJson);
     } catch (err) {
       console.error('Failed to generate offer:', err);
       setIsGathering(false);
-      return null;
+      return failure(createWebRTCError('SDP_GENERATION_ERROR', 'Failed to generate offer', err));
     }
   }, [pc]);
 
   // Generate an answer and return it as JSON string
-  const generateAnswer = useCallback(async (): Promise<string | null> => {
-    if (!pc) return null;
+  const generateAnswer = useCallback(async (): Promise<Result<string, WebRTCError>> => {
+    if (!pc) {
+      return failure(createWebRTCError('PEER_CONNECTION_FAILED', 'No peer connection available'));
+    }
 
     try {
       setIsGathering(true);
@@ -70,27 +81,29 @@ export function useManualSignaling({
       setLocalSDP(sdpJson);
       setIsGathering(false);
 
-      return sdpJson;
+      return success(sdpJson);
     } catch (err) {
       console.error('Failed to generate answer:', err);
       setIsGathering(false);
-      return null;
+      return failure(createWebRTCError('SDP_GENERATION_ERROR', 'Failed to generate answer', err));
     }
   }, [pc]);
 
   // Apply remote SDP from JSON string
   const applyRemoteSDP = useCallback(
-    async (sdpJson: string): Promise<boolean> => {
-      if (!pc) return false;
+    async (sdpJson: string): Promise<Result<void, WebRTCError>> => {
+      if (!pc) {
+        return failure(createWebRTCError('PEER_CONNECTION_FAILED', 'No peer connection available'));
+      }
 
       try {
         const sdp = JSON.parse(sdpJson) as RTCSessionDescriptionInit;
         await pc.setRemoteDescription(sdp);
         onRemoteDescriptionSet?.();
-        return true;
+        return success(undefined);
       } catch (err) {
         console.error('Failed to apply remote SDP:', err);
-        return false;
+        return failure(createWebRTCError('SDP_PARSE_ERROR', 'Failed to apply remote SDP', err));
       }
     },
     [pc, onRemoteDescriptionSet]
@@ -98,16 +111,18 @@ export function useManualSignaling({
 
   // Add a remote ICE candidate from JSON string
   const addRemoteCandidate = useCallback(
-    async (candidateJson: string): Promise<boolean> => {
-      if (!pc) return false;
+    async (candidateJson: string): Promise<Result<void, WebRTCError>> => {
+      if (!pc) {
+        return failure(createWebRTCError('PEER_CONNECTION_FAILED', 'No peer connection available'));
+      }
 
       try {
         const candidate = JSON.parse(candidateJson) as RTCIceCandidateInit;
         await pc.addIceCandidate(candidate);
-        return true;
+        return success(undefined);
       } catch (err) {
         console.error('Failed to add remote candidate:', err);
-        return false;
+        return failure(createWebRTCError('SIGNALING_MESSAGE_PARSE_ERROR', 'Failed to add remote candidate', err));
       }
     },
     [pc]

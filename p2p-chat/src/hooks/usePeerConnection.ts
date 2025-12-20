@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getRTCConfiguration, type WebRTCConfig } from '@/config';
 import type { ConnectionState } from '@/types/signaling';
+import { useLatestRef } from './useLatestRef';
 
 interface UsePeerConnectionOptions {
   config?: Partial<WebRTCConfig>;
@@ -42,27 +43,11 @@ export function usePeerConnection(
     useState<RTCSignalingState>('stable');
 
   // Keep refs for callbacks to avoid stale closures
-  const onTrackRef = useRef(onTrack);
-  const onDataChannelRef = useRef(onDataChannel);
-  const onIceCandidateRef = useRef(onIceCandidate);
-  const onNegotiationNeededRef = useRef(onNegotiationNeeded);
-  const onConnectionStateChangeRef = useRef(onConnectionStateChange);
-
-  useEffect(() => {
-    onTrackRef.current = onTrack;
-  }, [onTrack]);
-  useEffect(() => {
-    onDataChannelRef.current = onDataChannel;
-  }, [onDataChannel]);
-  useEffect(() => {
-    onIceCandidateRef.current = onIceCandidate;
-  }, [onIceCandidate]);
-  useEffect(() => {
-    onNegotiationNeededRef.current = onNegotiationNeeded;
-  }, [onNegotiationNeeded]);
-  useEffect(() => {
-    onConnectionStateChangeRef.current = onConnectionStateChange;
-  }, [onConnectionStateChange]);
+  const onTrackRef = useLatestRef(onTrack);
+  const onDataChannelRef = useLatestRef(onDataChannel);
+  const onIceCandidateRef = useLatestRef(onIceCandidate);
+  const onNegotiationNeededRef = useLatestRef(onNegotiationNeeded);
+  const onConnectionStateChangeRef = useLatestRef(onConnectionStateChange);
 
   // Helper to clear all event handlers from a PC
   const clearEventHandlers = useCallback((pc: RTCPeerConnection) => {

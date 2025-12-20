@@ -4,13 +4,14 @@ import {
   type ReactNode,
 } from 'react';
 import { useMediaStream } from '@/hooks/useMediaStream';
+import type { Result, WebRTCError } from '@/types/result';
 
 interface MediaContextValue {
   localStream: MediaStream | null;
   remoteStream: MediaStream | null;
   isAudioEnabled: boolean;
   isVideoEnabled: boolean;
-  startMedia: (constraints?: MediaStreamConstraints) => Promise<MediaStream | null>;
+  startMedia: (constraints?: MediaStreamConstraints) => Promise<Result<MediaStream, WebRTCError>>;
   stopMedia: () => void;
   toggleAudio: () => void;
   toggleVideo: () => void;

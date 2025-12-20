@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getMediaConstraints } from '@/config';
+import {
+  type Result,
+  type WebRTCError,
+  success,
+  failure,
+  createWebRTCError,
+} from '@/types/result';
 
 interface UseMediaStreamOptions {
   pc: RTCPeerConnection | null;
@@ -10,7 +17,7 @@ interface UseMediaStreamReturn {
   remoteStream: MediaStream | null;
   isAudioEnabled: boolean;
   isVideoEnabled: boolean;
-  startMedia: (constraints?: MediaStreamConstraints) => Promise<MediaStream | null>;
+  startMedia: (constraints?: MediaStreamConstraints) => Promise<Result<MediaStream, WebRTCError>>;
   stopMedia: () => void;
   toggleAudio: () => void;
   toggleVideo: () => void;
@@ -31,7 +38,7 @@ export function useMediaStream({ pc }: UseMediaStreamOptions): UseMediaStreamRet
   const startMedia = useCallback(
     async (
       constraints: MediaStreamConstraints = getMediaConstraints()
-    ): Promise<MediaStream | null> => {
+    ): Promise<Result<MediaStream, WebRTCError>> => {
       try {
         setMediaError(null);
         const stream = await navigator.mediaDevices.getUserMedia(constraints);
@@ -39,29 +46,34 @@ export function useMediaStream({ pc }: UseMediaStreamOptions): UseMediaStreamRet
         setLocalStream(stream);
         setIsAudioEnabled(true);
         setIsVideoEnabled(true);
-        return stream;
+        return success(stream);
       } catch (error) {
         const err = error as Error;
+        let code: WebRTCError['code'] = 'UNKNOWN_ERROR';
         let message = 'Failed to access media devices';
 
         switch (err.name) {
           case 'NotAllowedError':
+            code = 'MEDIA_ACCESS_DENIED';
             message = 'Camera/microphone permission denied';
             break;
           case 'NotFoundError':
+            code = 'MEDIA_NOT_FOUND';
             message = 'No camera or microphone found';
             break;
           case 'NotReadableError':
+            code = 'MEDIA_IN_USE';
             message = 'Camera/microphone already in use';
             break;
           case 'OverconstrainedError':
+            code = 'MEDIA_CONSTRAINTS_ERROR';
             message = 'Media constraints cannot be satisfied';
             break;
         }
 
         setMediaError(message);
         console.error('Media error:', err);
-        return null;
+        return failure(createWebRTCError(code, message, err));
       }
     },
     []
