@@ -36,3 +36,9 @@ export {
   guardedDataChannelHandler,
   guardedNegotiationHandler,
 } from './peerConnectionUtils';
+
+export {
+  parseSignalingMessage,
+  parseSDPJson,
+  parseCandidateJson,
+} from './validation';

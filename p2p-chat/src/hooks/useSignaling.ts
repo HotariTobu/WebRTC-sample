@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSignalingServerUrl } from '@/config';
 import type { SignalingMessage } from '@/types/signaling';
+import { loggers, parseSignalingMessage } from '@/utils';
 import { useLatestRef } from './useLatestRef';
+
+const log = loggers.signaling;
 
 interface UseSignalingOptions {
   serverUrl?: string;
@@ -61,16 +64,22 @@ export function useSignaling(options: UseSignalingOptions = {}): UseSignalingRet
       wsRef.current = ws;
 
       ws.onopen = () => {
-        console.log('Connected to signaling server');
+        log.info('Connected to signaling server');
         // Register with the server
         ws.send(JSON.stringify({ type: 'register', peerId }));
       };
 
       ws.onmessage = (event) => {
-        try {
-          const message = JSON.parse(event.data) as SignalingMessage;
+        const result = parseSignalingMessage(event.data);
 
-          switch (message.type) {
+        if (!result.success) {
+          log.error('Failed to parse signaling message', result.error.message);
+          return;
+        }
+
+        const message = result.data;
+
+        switch (message.type) {
             case 'registered':
               setIsConnected(true);
               setLocalPeerId(message.peerId);
@@ -94,9 +103,6 @@ export function useSignaling(options: UseSignalingOptions = {}): UseSignalingRet
             default:
               onMessageRef.current?.(message);
           }
-        } catch (err) {
-          console.error('Failed to parse signaling message:', err);
-        }
       };
 
       ws.onerror = () => {
@@ -104,7 +110,7 @@ export function useSignaling(options: UseSignalingOptions = {}): UseSignalingRet
       };
 
       ws.onclose = () => {
-        console.log('Disconnected from signaling server');
+        log.info('Disconnected from signaling server');
         setIsConnected(false);
         setLocalPeerId(null);
         setRemotePeers([]);

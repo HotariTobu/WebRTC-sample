@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatMessage } from '@/types/signaling';
 import { defaultDataChannelConfig, type DataChannelConfig } from '@/config/dataChannel.config';
+import { loggers } from '@/utils/logger';
+
+const log = loggers.dataChannel;
 
 interface UseDataChannelOptions {
   pc: RTCPeerConnection | null;
@@ -35,7 +38,7 @@ export function useDataChannel({
   // Set up channel event handlers
   const setupChannelHandlers = useCallback((channel: RTCDataChannel) => {
     channel.onopen = () => {
-      console.log('Data channel opened');
+      log.info('Data channel opened');
       setChannelState('open');
 
       // Send queued messages
@@ -48,7 +51,7 @@ export function useDataChannel({
     };
 
     channel.onclose = () => {
-      console.log('Data channel closed');
+      log.info('Data channel closed');
       setChannelState('closed');
     };
 
@@ -56,10 +59,10 @@ export function useDataChannel({
       // Ignore errors from intentional close (hang-up)
       const rtcError = (event as RTCErrorEvent).error;
       if (rtcError?.message?.includes('Close called')) {
-        console.log('Data channel closed by user');
+        log.debug('Data channel closed by user');
         return;
       }
-      console.error('Data channel error:', event);
+      log.error('Data channel error', event);
     };
 
     channel.onmessage = (event) => {

@@ -9,3 +9,6 @@ export { useMediaStream } from './useMediaStream';
 export { useIceGathering } from './useIceGathering';
 export { useTracksManager } from './useTracksManager';
 export { useLatestRef } from './useLatestRef';
+export { useClipboard } from './useClipboard';
+export { useCallController } from './useCallController';
+export { useManualSignalingController } from './useManualSignalingController';

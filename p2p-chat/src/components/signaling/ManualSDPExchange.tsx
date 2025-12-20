@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useWebRTCContext } from '@/contexts';
+import { useClipboard } from '@/hooks';
 
 export function ManualSDPExchange() {
   const {
@@ -16,9 +17,9 @@ export function ManualSDPExchange() {
   } = useWebRTCContext();
 
   const [remoteSDP, setRemoteSDP] = useState('');
-  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasRemoteDescription, setHasRemoteDescription] = useState(false);
+  const { copied, copy } = useClipboard();
 
   const handleGenerateOffer = async () => {
     setError(null);
@@ -45,26 +46,6 @@ export function ManualSDPExchange() {
     } else {
       setRemoteSDP('');
       setHasRemoteDescription(true);
-    }
-  };
-
-  const copyLocalSDP = async () => {
-    try {
-      await navigator.clipboard.writeText(localSDP);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy:', err);
-    }
-  };
-
-  const copyIceCandidates = async () => {
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(iceCandidates));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy:', err);
     }
   };
 
@@ -105,7 +86,7 @@ export function ManualSDPExchange() {
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <label className="text-sm font-medium">Local SDP (copy this):</label>
-              <Button variant="outline" size="sm" onClick={copyLocalSDP}>
+              <Button variant="outline" size="sm" onClick={() => copy(localSDP)}>
                 {copied ? 'Copied!' : 'Copy'}
               </Button>
             </div>
@@ -123,7 +104,7 @@ export function ManualSDPExchange() {
               <label className="text-sm font-medium">
                 ICE Candidates ({iceCandidates.length}):
               </label>
-              <Button variant="outline" size="sm" onClick={copyIceCandidates}>
+              <Button variant="outline" size="sm" onClick={() => copy(JSON.stringify(iceCandidates))}>
                 Copy All
               </Button>
             </div>

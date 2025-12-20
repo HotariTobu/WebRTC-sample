@@ -89,4 +89,6 @@ export const loggers = {
   negotiation: createLogger('Negotiation'),
   manualSignaling: createLogger('ManualSignaling'),
   context: createLogger('Context'),
+  clipboard: createLogger('Clipboard'),
+  ui: createLogger('UI'),
 };
