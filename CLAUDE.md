@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This repository contains WebRTC sample applications. Each sample app is managed as a subdirectory in the project root.
 
+**Important:** App-specific documentation (build/run commands, architecture, etc.) must be placed in a `CLAUDE.md` file within each app's subdirectory, not in this root file.
+
 ## WebRTC Documentation
 
 Reference documentation for WebRTC development is available in `docs/llms-txt/`:
@@ -24,6 +26,5 @@ Start with `docs/llms-txt/webrtc/index.md` for an overview of all available docu
 ## Maintaining CLAUDE.md
 
 Update this file when:
-- New sample apps are added (document build/run commands)
 - New documentation is added to `docs/llms-txt/`
 - Common patterns or architectural decisions emerge
