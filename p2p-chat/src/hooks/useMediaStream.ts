@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getMediaConstraints } from '@/config';
 
 interface UseMediaStreamOptions {
   pc: RTCPeerConnection | null;
@@ -18,15 +19,6 @@ interface UseMediaStreamReturn {
   mediaError: string | null;
 }
 
-const DEFAULT_CONSTRAINTS: MediaStreamConstraints = {
-  audio: true,
-  video: {
-    width: { ideal: 1280 },
-    height: { ideal: 720 },
-    facingMode: 'user',
-  },
-};
-
 export function useMediaStream({ pc }: UseMediaStreamOptions): UseMediaStreamReturn {
   const localStreamRef = useRef<MediaStream | null>(null);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
@@ -37,7 +29,9 @@ export function useMediaStream({ pc }: UseMediaStreamOptions): UseMediaStreamRet
 
   // Start local media capture
   const startMedia = useCallback(
-    async (constraints: MediaStreamConstraints = DEFAULT_CONSTRAINTS): Promise<MediaStream | null> => {
+    async (
+      constraints: MediaStreamConstraints = getMediaConstraints()
+    ): Promise<MediaStream | null> => {
       try {
         setMediaError(null);
         const stream = await navigator.mediaDevices.getUserMedia(constraints);

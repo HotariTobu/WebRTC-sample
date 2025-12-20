@@ -1,4 +1,4 @@
-import { WebRTCProvider, useWebRTCContext } from '@/contexts/WebRTCContext';
+import { WebRTCProvider, useWebRTCContext } from '@/contexts';
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus';
 import { PeerIdDisplay } from '@/components/connection/PeerIdDisplay';
 import { IncomingCallDialog } from '@/components/connection/IncomingCallDialog';

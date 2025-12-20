@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RTC_CONFIG, type ConnectionState } from '@/types/signaling';
+import { getRTCConfiguration, type WebRTCConfig } from '@/config';
+import type { ConnectionState } from '@/types/signaling';
 
-interface UseWebRTCOptions {
+interface UsePeerConnectionOptions {
+  config?: Partial<WebRTCConfig>;
   onTrack?: (event: RTCTrackEvent) => void;
   onDataChannel?: (event: RTCDataChannelEvent) => void;
   onIceCandidate?: (candidate: RTCIceCandidate | null) => void;
@@ -9,7 +11,7 @@ interface UseWebRTCOptions {
   onConnectionStateChange?: (state: ConnectionState) => void;
 }
 
-interface UseWebRTCReturn {
+interface UsePeerConnectionReturn {
   pc: RTCPeerConnection | null;
   getPc: () => RTCPeerConnection | null;
   connectionState: ConnectionState;
@@ -20,8 +22,11 @@ interface UseWebRTCReturn {
   isConnected: boolean;
 }
 
-export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
+export function usePeerConnection(
+  options: UsePeerConnectionOptions = {}
+): UsePeerConnectionReturn {
   const {
+    config,
     onTrack,
     onDataChannel,
     onIceCandidate,
@@ -31,8 +36,10 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const [connectionState, setConnectionState] = useState<ConnectionState>('new');
-  const [iceGatheringState, setIceGatheringState] = useState<RTCIceGatheringState>('new');
-  const [signalingState, setSignalingState] = useState<RTCSignalingState>('stable');
+  const [iceGatheringState, setIceGatheringState] =
+    useState<RTCIceGatheringState>('new');
+  const [signalingState, setSignalingState] =
+    useState<RTCSignalingState>('stable');
 
   // Keep refs for callbacks to avoid stale closures
   const onTrackRef = useRef(onTrack);
@@ -41,11 +48,21 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
   const onNegotiationNeededRef = useRef(onNegotiationNeeded);
   const onConnectionStateChangeRef = useRef(onConnectionStateChange);
 
-  useEffect(() => { onTrackRef.current = onTrack; }, [onTrack]);
-  useEffect(() => { onDataChannelRef.current = onDataChannel; }, [onDataChannel]);
-  useEffect(() => { onIceCandidateRef.current = onIceCandidate; }, [onIceCandidate]);
-  useEffect(() => { onNegotiationNeededRef.current = onNegotiationNeeded; }, [onNegotiationNeeded]);
-  useEffect(() => { onConnectionStateChangeRef.current = onConnectionStateChange; }, [onConnectionStateChange]);
+  useEffect(() => {
+    onTrackRef.current = onTrack;
+  }, [onTrack]);
+  useEffect(() => {
+    onDataChannelRef.current = onDataChannel;
+  }, [onDataChannel]);
+  useEffect(() => {
+    onIceCandidateRef.current = onIceCandidate;
+  }, [onIceCandidate]);
+  useEffect(() => {
+    onNegotiationNeededRef.current = onNegotiationNeeded;
+  }, [onNegotiationNeeded]);
+  useEffect(() => {
+    onConnectionStateChangeRef.current = onConnectionStateChange;
+  }, [onConnectionStateChange]);
 
   // Helper to clear all event handlers from a PC
   const clearEventHandlers = useCallback((pc: RTCPeerConnection) => {
@@ -66,7 +83,8 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
       pcRef.current.close();
     }
 
-    const pc = new RTCPeerConnection(RTC_CONFIG);
+    const rtcConfig = getRTCConfiguration(config);
+    const pc = new RTCPeerConnection(rtcConfig);
     pcRef.current = pc;
 
     // Connection state change handler
@@ -123,7 +141,7 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
     setSignalingState('stable');
 
     return pc;
-  }, [clearEventHandlers]);
+  }, [config, clearEventHandlers]);
 
   const closeConnection = useCallback(() => {
     if (pcRef.current) {
@@ -161,3 +179,6 @@ export function useWebRTC(options: UseWebRTCOptions = {}): UseWebRTCReturn {
     isConnected: connectionState === 'connected',
   };
 }
+
+// Re-export with old name for backward compatibility
+export { usePeerConnection as useWebRTC };

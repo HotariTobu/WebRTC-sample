@@ -1,5 +1,5 @@
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { useWebRTCContext } from '@/contexts/WebRTCContext';
+import { useWebRTCContext } from '@/contexts';
 import type { SignalingMode } from '@/types/signaling';
 
 export function SignalingModeSelector() {

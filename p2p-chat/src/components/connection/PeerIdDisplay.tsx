@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { useWebRTCContext } from '@/contexts/WebRTCContext';
+import { useWebRTCContext } from '@/contexts';
 
 export function PeerIdDisplay() {
   const { localPeerId } = useWebRTCContext();

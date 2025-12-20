@@ -83,12 +83,4 @@ export type ConnectionState =
 
 export type SignalingMode = 'websocket' | 'manual';
 
-// WebRTC configuration
-export const ICE_SERVERS: RTCIceServer[] = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
-];
-
-export const RTC_CONFIG: RTCConfiguration = {
-  iceServers: ICE_SERVERS,
-};
+// WebRTC configuration is now in @/config

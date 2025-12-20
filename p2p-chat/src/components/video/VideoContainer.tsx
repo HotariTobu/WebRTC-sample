@@ -2,7 +2,7 @@ import { Card } from '@/components/ui/card';
 import { LocalVideo } from './LocalVideo';
 import { RemoteVideo } from './RemoteVideo';
 import { VideoControls } from './VideoControls';
-import { useWebRTCContext } from '@/contexts/WebRTCContext';
+import { useWebRTCContext } from '@/contexts';
 
 export function VideoContainer() {
   const {

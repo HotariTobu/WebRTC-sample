@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getSignalingServerUrl } from '@/config';
 import type { SignalingMessage } from '@/types/signaling';
 
 interface UseSignalingOptions {
@@ -21,18 +22,9 @@ interface UseSignalingReturn {
   sendHangUp: (target: string) => void;
 }
 
-function getDefaultServerUrl() {
-  if (typeof window === 'undefined') {
-    return 'ws://localhost:3001/ws';
-  }
-  // Use Vite proxy - connect to same origin with /ws path
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}/ws`;
-}
-
 export function useSignaling(options: UseSignalingOptions = {}): UseSignalingReturn {
   const {
-    serverUrl = getDefaultServerUrl(),
+    serverUrl = getSignalingServerUrl(),
     onMessage,
     onPeerJoined,
     onPeerLeft,

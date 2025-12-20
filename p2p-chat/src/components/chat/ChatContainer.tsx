@@ -1,7 +1,7 @@
 import { Card } from '@/components/ui/card';
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
-import { useWebRTCContext } from '@/contexts/WebRTCContext';
+import { useWebRTCContext } from '@/contexts';
 
 export function ChatContainer() {
   const { messages, sendMessage, isConnected } = useWebRTCContext();

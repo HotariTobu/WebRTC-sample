@@ -8,15 +8,16 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { useWebRTC } from '@/hooks/useWebRTC';
+import { usePeerConnection } from '@/hooks/usePeerConnection';
 import { useDataChannel } from '@/hooks/useDataChannel';
 import { useMediaStream } from '@/hooks/useMediaStream';
 import { useSignaling } from '@/hooks/useSignaling';
 import { useManualSignaling } from '@/hooks/useManualSignaling';
 import { usePerfectNegotiation } from '@/hooks/usePerfectNegotiation';
+import { generatePeerId, addTracksWithDeduplication, waitForIceGathering } from '@/utils';
 import type { ChatMessage, SignalingMessage, SignalingMode, ConnectionState } from '@/types/signaling';
 
-interface WebRTCContextValue {
+interface ConnectionContextValue {
   // Connection state
   connectionState: ConnectionState;
   isConnected: boolean;
@@ -69,13 +70,9 @@ interface WebRTCContextValue {
   rejectCall: () => void;
 }
 
-const WebRTCContext = createContext<WebRTCContextValue | null>(null);
+const ConnectionContext = createContext<ConnectionContextValue | null>(null);
 
-function generatePeerId(): string {
-  return `peer-${Math.random().toString(36).substring(2, 8)}`;
-}
-
-export function WebRTCProvider({ children }: { children: ReactNode }) {
+export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [signalingMode, setSignalingMode] = useState<SignalingMode>('websocket');
   const [localPeerId] = useState(generatePeerId);
   const [remotePeerId, setRemotePeerId] = useState<string | null>(null);
@@ -93,9 +90,8 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
   const remotePeerIdRef = useRef<string | null>(null);
   const incomingCallRef = useRef<{ from: string; sdp: RTCSessionDescriptionInit } | null>(null);
   const isAnsweringRef = useRef(false);
-  const isCallingRef = useRef(false); // Suppress negotiation during initial call setup
+  const isCallingRef = useRef(false);
 
-  // Keep refs in sync with state
   useEffect(() => {
     remotePeerIdRef.current = remotePeerId;
   }, [remotePeerId]);
@@ -110,12 +106,12 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
     [localPeerId, remotePeerId]
   );
 
-  // Refs for callbacks that need to access latest state
+  // Refs for callbacks
   const perfectNegotiationRef = useRef<ReturnType<typeof usePerfectNegotiation> | null>(null);
   const hangUpRef = useRef<() => void>(() => {});
 
   // WebRTC core
-  const webrtc = useWebRTC({
+  const webrtc = usePeerConnection({
     onTrack: (event) => {
       if (event.streams[0]) {
         media.setRemoteStream(event.streams[0]);
@@ -135,11 +131,9 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
       }
     },
     onNegotiationNeeded: () => {
-      console.log('[onNegotiationNeeded] Triggered, isAnswering:', isAnsweringRef.current, 'isCalling:', isCallingRef.current, 'remotePeerId:', remotePeerIdRef.current);
-      // Skip negotiation if we're in the middle of calling or answering
-      // (adding tracks during setup triggers this, but we handle SDP manually)
+      console.log('[onNegotiationNeeded] Triggered, isAnswering:', isAnsweringRef.current, 'isCalling:', isCallingRef.current);
       if (isAnsweringRef.current || isCallingRef.current) {
-        console.log('[onNegotiationNeeded] Skipped - currently', isAnsweringRef.current ? 'answering' : 'calling');
+        console.log('[onNegotiationNeeded] Skipped');
         return;
       }
       if (signalingMode === 'websocket' && remotePeerIdRef.current) {
@@ -152,14 +146,12 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
   // Signaling (WebSocket mode)
   const signaling = useSignaling({
     onMessage: (message: SignalingMessage) => {
-      console.log('[Signaling] Received message:', message.type, 'from:', 'from' in message ? message.from : 'N/A');
+      console.log('[Signaling] Received message:', message.type);
       switch (message.type) {
         case 'video-offer': {
           const currentPc = webrtc.getPc();
-          // If we already have a PC with this peer, handle via Perfect Negotiation (renegotiation)
-          // Otherwise, show Accept button for initial call
           if (currentPc && currentPc.signalingState !== 'closed') {
-            console.log('[Signaling] Handling video offer via Perfect Negotiation (renegotiation)');
+            console.log('[Signaling] Handling via Perfect Negotiation');
             perfectNegotiationRef.current?.handleSignalingMessage({
               description: message.sdp,
             });
@@ -171,16 +163,15 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
           break;
         }
         case 'video-answer':
-          console.log('[Signaling] Handling video answer, PC state:', webrtc.getPc()?.signalingState);
+          console.log('[Signaling] Handling video answer');
           perfectNegotiationRef.current?.handleSignalingMessage({
             description: message.sdp,
           });
           break;
         case 'new-ice-candidate': {
           const currentPc = webrtc.getPc();
-          // Queue ICE candidates if PC doesn't exist yet
           if (!currentPc || currentPc.signalingState === 'closed') {
-            console.log('[Signaling] Queuing ICE candidate (no PC yet)');
+            console.log('[Signaling] Queuing ICE candidate');
             pendingCandidatesRef.current.push(message.candidate);
           } else {
             console.log('[Signaling] Handling ICE candidate');
@@ -224,7 +215,6 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
   const manualSignaling = useManualSignaling({
     pc: webrtc.pc,
     onRemoteDescriptionSet: () => {
-      // Add any pending ICE candidates
       pendingCandidatesRef.current.forEach((candidate) => {
         webrtc.pc?.addIceCandidate(candidate);
       });
@@ -232,51 +222,26 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
     },
   });
 
-  // Wrapper for manual generateOffer that creates connection first
+  // Manual generateOffer wrapper
   const manualGenerateOffer = useCallback(async (): Promise<string | null> => {
     try {
       setManualIsGathering(true);
 
-      // Create peer connection if needed
       let pc = webrtc.getPc();
       if (!pc || pc.signalingState === 'closed') {
         pc = webrtc.createConnection();
         dataChannel.createChannel(pc);
       }
 
-      // Start media and add tracks
       const stream = await media.startMedia();
       if (stream) {
-        const senders = pc.getSenders();
-        stream.getTracks().forEach((track) => {
-          // Only add track if not already added
-          const alreadyAdded = senders.some((s) => s.track === track);
-          if (!alreadyAdded) {
-            pc!.addTrack(track, stream);
-          }
-        });
+        addTracksWithDeduplication(pc, stream);
       }
 
-      // Generate offer
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
 
-      // Wait for ICE gathering
-      await new Promise<void>((resolve) => {
-        if (pc!.iceGatheringState === 'complete') {
-          resolve();
-          return;
-        }
-        const timeout = setTimeout(resolve, 5000);
-        const checkState = () => {
-          if (pc!.iceGatheringState === 'complete') {
-            clearTimeout(timeout);
-            pc!.removeEventListener('icegatheringstatechange', checkState);
-            resolve();
-          }
-        };
-        pc!.addEventListener('icegatheringstatechange', checkState);
-      });
+      await waitForIceGathering(pc);
 
       const sdpJson = JSON.stringify(pc.localDescription);
       setManualLocalSDP(sdpJson);
@@ -289,49 +254,25 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
     }
   }, [webrtc, dataChannel, media]);
 
-  // Wrapper for manual generateAnswer that creates connection first
+  // Manual generateAnswer wrapper
   const manualGenerateAnswer = useCallback(async (): Promise<string | null> => {
     try {
       setManualIsGathering(true);
 
-      // Create peer connection if needed
       let pc = webrtc.getPc();
       if (!pc || pc.signalingState === 'closed') {
         pc = webrtc.createConnection();
       }
 
-      // Start media and add tracks
       const stream = await media.startMedia();
       if (stream) {
-        const senders = pc.getSenders();
-        stream.getTracks().forEach((track) => {
-          const alreadyAdded = senders.some((s) => s.track === track);
-          if (!alreadyAdded) {
-            pc!.addTrack(track, stream);
-          }
-        });
+        addTracksWithDeduplication(pc, stream);
       }
 
-      // Generate answer (remote description must already be set)
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
 
-      // Wait for ICE gathering
-      await new Promise<void>((resolve) => {
-        if (pc!.iceGatheringState === 'complete') {
-          resolve();
-          return;
-        }
-        const timeout = setTimeout(resolve, 5000);
-        const checkState = () => {
-          if (pc!.iceGatheringState === 'complete') {
-            clearTimeout(timeout);
-            pc!.removeEventListener('icegatheringstatechange', checkState);
-            resolve();
-          }
-        };
-        pc!.addEventListener('icegatheringstatechange', checkState);
-      });
+      await waitForIceGathering(pc);
 
       const sdpJson = JSON.stringify(pc.localDescription);
       setManualLocalSDP(sdpJson);
@@ -344,10 +285,9 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
     }
   }, [webrtc, media]);
 
-  // Wrapper for applyRemoteSDP that creates connection first
+  // Manual applyRemoteSDP wrapper
   const manualApplyRemoteSDP = useCallback(async (sdpJson: string): Promise<boolean> => {
     try {
-      // Create peer connection if needed
       let pc = webrtc.getPc();
       if (!pc || pc.signalingState === 'closed') {
         pc = webrtc.createConnection();
@@ -356,7 +296,6 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
       const sdp = JSON.parse(sdpJson) as RTCSessionDescriptionInit;
       await pc.setRemoteDescription(sdp);
 
-      // Add any pending ICE candidates
       pendingCandidatesRef.current.forEach((candidate) => {
         pc!.addIceCandidate(candidate);
       });
@@ -369,7 +308,7 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
     }
   }, [webrtc]);
 
-  // Perfect negotiation (WebSocket mode)
+  // Perfect negotiation
   const sendSignalingMessage = useCallback(
     (msg: { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }) => {
       if (!remotePeerId) return;
@@ -393,7 +332,6 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
     sendSignalingMessage,
   });
 
-  // Connect to signaling server
   const connectToSignalingServer = useCallback(
     (peerId: string) => {
       signaling.connect(peerId);
@@ -401,12 +339,11 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
     [signaling]
   );
 
-  // Disconnect from signaling server
   const disconnectFromSignalingServer = useCallback(() => {
     signaling.disconnect();
   }, [signaling]);
 
-  // Start a call to a remote peer
+  // Start a call
   const callPeer = useCallback(
     async (targetPeerId: string) => {
       console.log('[callPeer] Starting call to:', targetPeerId);
@@ -414,18 +351,14 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
 
       try {
         setRemotePeerId(targetPeerId);
-        remotePeerIdRef.current = targetPeerId; // Immediately set ref too
+        remotePeerIdRef.current = targetPeerId;
 
-        // Create peer connection
         console.log('[callPeer] Creating peer connection');
         const pc = webrtc.createConnection();
-        console.log('[callPeer] PC created, signalingState:', pc.signalingState);
 
-        // Create data channel with the new PC
         console.log('[callPeer] Creating data channel');
         dataChannel.createChannel(pc);
 
-        // Start media and add tracks
         console.log('[callPeer] Starting media');
         const stream = await media.startMedia();
         if (stream) {
@@ -435,7 +368,6 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
           });
         }
 
-        // Create and send offer manually
         console.log('[callPeer] Creating offer');
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
@@ -453,20 +385,16 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
   // Answer an incoming call
   const answerCall = useCallback(async () => {
     const currentIncomingCall = incomingCallRef.current;
-    console.log('[answerCall] Starting, incomingCall:', currentIncomingCall);
+    console.log('[answerCall] Starting');
     if (!currentIncomingCall) return;
 
-    // Set flag to prevent onnegotiationneeded from creating an offer
     isAnsweringRef.current = true;
     console.log('[answerCall] isAnsweringRef set to true');
 
     try {
-      // Create peer connection
       console.log('[answerCall] Creating peer connection');
       const pc = webrtc.createConnection();
-      console.log('[answerCall] PC created, signalingState:', pc.signalingState);
 
-      // Start media and add tracks
       console.log('[answerCall] Starting media');
       const stream = await media.startMedia();
       if (stream) {
@@ -476,48 +404,41 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
         });
       }
 
-      // Set remote description (the offer)
       console.log('[answerCall] Setting remote description');
       await pc.setRemoteDescription(currentIncomingCall.sdp);
-      console.log('[answerCall] Remote description set, signalingState:', pc.signalingState);
 
-      // Add any queued ICE candidates
       if (pendingCandidatesRef.current.length > 0) {
-        console.log('[answerCall] Adding queued ICE candidates:', pendingCandidatesRef.current.length);
+        console.log('[answerCall] Adding queued ICE candidates');
         for (const candidate of pendingCandidatesRef.current) {
           await pc.addIceCandidate(candidate);
         }
         pendingCandidatesRef.current = [];
       }
 
-      // Create and send answer
       console.log('[answerCall] Creating answer');
       const answer = await pc.createAnswer();
       console.log('[answerCall] Setting local description');
       await pc.setLocalDescription(answer);
-      console.log('[answerCall] Local description set, signalingState:', pc.signalingState);
 
       if (pc.localDescription) {
-        console.log('[answerCall] Sending answer to:', currentIncomingCall.from);
+        console.log('[answerCall] Sending answer');
         signaling.sendAnswer(currentIncomingCall.from, pc.localDescription);
       }
 
       setIncomingCall(null);
       console.log('[answerCall] Complete');
     } catch (err) {
-      console.error('[answerCall] Failed to answer call:', err);
+      console.error('[answerCall] Failed:', err);
     } finally {
       isAnsweringRef.current = false;
       console.log('[answerCall] isAnsweringRef set to false');
     }
   }, [webrtc, media, signaling]);
 
-  // Accept call (alias for answerCall)
   const acceptCall = useCallback(async () => {
     await answerCall();
   }, [answerCall]);
 
-  // Reject incoming call
   const rejectCall = useCallback(() => {
     if (incomingCall) {
       signaling.sendHangUp(incomingCall.from);
@@ -526,7 +447,6 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
     setRemotePeerId(null);
   }, [incomingCall, signaling]);
 
-  // Hang up the call
   const hangUp = useCallback(() => {
     if (remotePeerId && signalingMode === 'websocket') {
       signaling.sendHangUp(remotePeerId);
@@ -551,29 +471,20 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
     hangUpRef.current = hangUp;
   }, [hangUp]);
 
-  const value: WebRTCContextValue = {
-    // Connection state
+  const value: ConnectionContextValue = {
     connectionState: webrtc.connectionState,
     isConnected: webrtc.isConnected,
     signalingMode,
     setSignalingMode,
-
-    // Peer info
     localPeerId,
     remotePeerId,
     remotePeers: signaling.remotePeers,
-
-    // Signaling
     isSignalingConnected: signaling.isConnected,
     connectToSignalingServer,
     disconnectFromSignalingServer,
-
-    // Connection
     callPeer,
     answerCall,
     hangUp,
-
-    // Media
     localStream: media.localStream,
     remoteStream: media.remoteStream,
     isAudioEnabled: media.isAudioEnabled,
@@ -583,13 +494,9 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
     toggleAudio: media.toggleAudio,
     toggleVideo: media.toggleVideo,
     mediaError: media.mediaError,
-
-    // Chat
     messages: dataChannel.messages,
     sendMessage: dataChannel.sendMessage,
     clearMessages: dataChannel.clearMessages,
-
-    // Manual signaling
     localSDP: manualLocalSDP,
     iceCandidates: manualSignaling.iceCandidates,
     isGathering: manualIsGathering,
@@ -597,20 +504,22 @@ export function WebRTCProvider({ children }: { children: ReactNode }) {
     generateAnswer: manualGenerateAnswer,
     applyRemoteSDP: manualApplyRemoteSDP,
     addRemoteCandidate: manualSignaling.addRemoteCandidate,
-
-    // Incoming call
     incomingCall,
     acceptCall,
     rejectCall,
   };
 
-  return <WebRTCContext.Provider value={value}>{children}</WebRTCContext.Provider>;
+  return (
+    <ConnectionContext.Provider value={value}>
+      {children}
+    </ConnectionContext.Provider>
+  );
 }
 
-export function useWebRTCContext() {
-  const context = useContext(WebRTCContext);
+export function useConnectionContext() {
+  const context = useContext(ConnectionContext);
   if (!context) {
-    throw new Error('useWebRTCContext must be used within a WebRTCProvider');
+    throw new Error('useConnectionContext must be used within a ConnectionProvider');
   }
   return context;
 }

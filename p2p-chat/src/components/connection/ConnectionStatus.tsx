@@ -1,5 +1,5 @@
 import { Badge } from '@/components/ui/badge';
-import { useWebRTCContext } from '@/contexts/WebRTCContext';
+import { useWebRTCContext } from '@/contexts';
 
 export function ConnectionStatus() {
   const { connectionState, isSignalingConnected, signalingMode } = useWebRTCContext();

@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { waitForIceGathering } from '@/utils';
 
 interface UseManualSignalingOptions {
   pc: RTCPeerConnection | null;
@@ -135,29 +136,4 @@ export function useManualSignaling({
     collectIceCandidate,
     clearState,
   };
-}
-
-// Helper function to wait for ICE gathering to complete
-function waitForIceGathering(pc: RTCPeerConnection, timeout = 5000): Promise<void> {
-  return new Promise((resolve) => {
-    if (pc.iceGatheringState === 'complete') {
-      resolve();
-      return;
-    }
-
-    const timeoutId = setTimeout(() => {
-      pc.removeEventListener('icegatheringstatechange', checkState);
-      resolve();
-    }, timeout);
-
-    const checkState = () => {
-      if (pc.iceGatheringState === 'complete') {
-        clearTimeout(timeoutId);
-        pc.removeEventListener('icegatheringstatechange', checkState);
-        resolve();
-      }
-    };
-
-    pc.addEventListener('icegatheringstatechange', checkState);
-  });
 }
