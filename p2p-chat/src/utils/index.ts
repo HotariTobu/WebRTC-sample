@@ -3,6 +3,7 @@
 export {
   addTracksWithDeduplication,
   removeAllTracks,
+  stopAllTracks,
 } from './trackUtils';
 
 export {
@@ -14,3 +15,24 @@ export {
   generatePeerId,
   generateMessageId,
 } from './idGenerator';
+
+export {
+  createLogger,
+  setLogLevel,
+  getLogLevel,
+  loggers,
+} from './logger';
+export type { Logger, LogLevel } from './logger';
+
+export {
+  clearAllEventHandlers,
+  isConnectionClosed,
+  createGuardedHandler,
+  guardedConnectionStateHandler,
+  guardedIceGatheringHandler,
+  guardedSignalingStateHandler,
+  guardedIceCandidateHandler,
+  guardedTrackHandler,
+  guardedDataChannelHandler,
+  guardedNegotiationHandler,
+} from './peerConnectionUtils';

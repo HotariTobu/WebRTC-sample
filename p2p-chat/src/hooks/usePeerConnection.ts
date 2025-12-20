@@ -2,6 +2,19 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getRTCConfiguration, type WebRTCConfig } from '@/config';
 import type { ConnectionState } from '@/types/signaling';
 import { useLatestRef } from './useLatestRef';
+import {
+  clearAllEventHandlers,
+  guardedConnectionStateHandler,
+  guardedIceGatheringHandler,
+  guardedSignalingStateHandler,
+  guardedIceCandidateHandler,
+  guardedTrackHandler,
+  guardedDataChannelHandler,
+  guardedNegotiationHandler,
+  loggers,
+} from '@/utils';
+
+const log = loggers.peerConnection;
 
 interface UsePeerConnectionOptions {
   config?: Partial<WebRTCConfig>;
@@ -50,22 +63,10 @@ export function usePeerConnection(
   const onNegotiationNeededRef = useLatestRef(onNegotiationNeeded);
   const onConnectionStateChangeRef = useLatestRef(onConnectionStateChange);
 
-  // Helper to clear all event handlers from a PC
-  const clearEventHandlers = useCallback((pc: RTCPeerConnection) => {
-    pc.onconnectionstatechange = null;
-    pc.onicegatheringstatechange = null;
-    pc.onsignalingstatechange = null;
-    pc.onicecandidate = null;
-    pc.ontrack = null;
-    pc.ondatachannel = null;
-    pc.onnegotiationneeded = null;
-    pc.oniceconnectionstatechange = null;
-  }, []);
-
   const createConnection = useCallback(() => {
     // Close existing connection if any
     if (pcRef.current) {
-      clearEventHandlers(pcRef.current);
+      clearAllEventHandlers(pcRef.current);
       pcRef.current.close();
     }
 
@@ -75,64 +76,57 @@ export function usePeerConnection(
     setPc(newPc);
 
     // Connection state change handler
-    newPc.onconnectionstatechange = () => {
-      if (newPc.connectionState === 'closed') return;
+    newPc.onconnectionstatechange = guardedConnectionStateHandler(newPc, () => {
       const state = newPc.connectionState as ConnectionState;
       setConnectionState(state);
       onConnectionStateChangeRef.current?.(state);
-    };
+    });
 
     // ICE gathering state change handler
-    newPc.onicegatheringstatechange = () => {
-      if (newPc.connectionState === 'closed') return;
+    newPc.onicegatheringstatechange = guardedIceGatheringHandler(newPc, () => {
       setIceGatheringState(newPc.iceGatheringState);
-    };
+    });
 
     // Signaling state change handler
-    newPc.onsignalingstatechange = () => {
-      if (newPc.signalingState === 'closed') return;
+    newPc.onsignalingstatechange = guardedSignalingStateHandler(newPc, () => {
       setSignalingState(newPc.signalingState);
-    };
+    });
 
     // ICE candidate handler
-    newPc.onicecandidate = (event) => {
-      if (newPc.connectionState === 'closed') return;
+    newPc.onicecandidate = guardedIceCandidateHandler(newPc, (event) => {
       onIceCandidateRef.current?.(event.candidate);
-    };
+    });
 
     // Track handler (for receiving remote media)
-    newPc.ontrack = (event) => {
-      if (newPc.connectionState === 'closed') return;
+    newPc.ontrack = guardedTrackHandler(newPc, (event) => {
       onTrackRef.current?.(event);
-    };
+    });
 
     // Data channel handler (for receiving data channels)
-    newPc.ondatachannel = (event) => {
-      if (newPc.connectionState === 'closed') return;
+    newPc.ondatachannel = guardedDataChannelHandler(newPc, (event) => {
       onDataChannelRef.current?.(event);
-    };
+    });
 
     // Negotiation needed handler
-    newPc.onnegotiationneeded = () => {
-      if (newPc.signalingState === 'closed') return;
+    newPc.onnegotiationneeded = guardedNegotiationHandler(newPc, () => {
       onNegotiationNeededRef.current?.();
-    };
+    });
 
     // ICE connection state change handler
-    newPc.oniceconnectionstatechange = () => {
-      console.log('ICE connection state:', newPc.iceConnectionState);
-    };
+    newPc.oniceconnectionstatechange = guardedConnectionStateHandler(newPc, () => {
+      log.debug('ICE connection state:', newPc.iceConnectionState);
+    });
 
     setConnectionState('new');
     setIceGatheringState('new');
     setSignalingState('stable');
 
     return newPc;
-  }, [config, clearEventHandlers, onConnectionStateChangeRef, onDataChannelRef, onIceCandidateRef, onNegotiationNeededRef, onTrackRef]);
+  }, [config, onConnectionStateChangeRef, onDataChannelRef, onIceCandidateRef, onNegotiationNeededRef, onTrackRef]);
 
   const closeConnection = useCallback(() => {
     if (pcRef.current) {
-      clearEventHandlers(pcRef.current);
+      clearAllEventHandlers(pcRef.current);
       pcRef.current.close();
       pcRef.current = null;
       setPc(null);
@@ -140,18 +134,18 @@ export function usePeerConnection(
       setIceGatheringState('new');
       setSignalingState('stable');
     }
-  }, [clearEventHandlers]);
+  }, []);
 
   // Cleanup on unmount
   useEffect(() => {
     return () => {
       if (pcRef.current) {
-        clearEventHandlers(pcRef.current);
+        clearAllEventHandlers(pcRef.current);
         pcRef.current.close();
         pcRef.current = null;
       }
     };
-  }, [clearEventHandlers]);
+  }, []);
 
   // Getter function that always returns the current PC from the ref
   const getPc = useCallback(() => pcRef.current, []);

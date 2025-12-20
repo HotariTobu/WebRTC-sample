@@ -14,9 +14,11 @@ import { useMediaStream } from '@/hooks/useMediaStream';
 import { useSignaling } from '@/hooks/useSignaling';
 import { useManualSignaling } from '@/hooks/useManualSignaling';
 import { usePerfectNegotiation } from '@/hooks/usePerfectNegotiation';
-import { generatePeerId, addTracksWithDeduplication, waitForIceGathering } from '@/utils';
+import { generatePeerId, addTracksWithDeduplication, waitForIceGathering, loggers } from '@/utils';
 import type { ChatMessage, SignalingMessage, SignalingMode, ConnectionState } from '@/types/signaling';
 import type { Result, WebRTCError } from '@/types/result';
+
+const log = loggers.context;
 
 interface ConnectionContextValue {
   // Connection state
@@ -132,13 +134,13 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       }
     },
     onNegotiationNeeded: () => {
-      console.log('[onNegotiationNeeded] Triggered, isAnswering:', isAnsweringRef.current, 'isCalling:', isCallingRef.current);
+      log.debug('onNegotiationNeeded triggered, isAnswering:', isAnsweringRef.current, 'isCalling:', isCallingRef.current);
       if (isAnsweringRef.current || isCallingRef.current) {
-        console.log('[onNegotiationNeeded] Skipped');
+        log.debug('onNegotiationNeeded skipped - in call setup');
         return;
       }
       if (signalingMode === 'websocket' && remotePeerIdRef.current) {
-        console.log('[onNegotiationNeeded] Calling handleNegotiationNeeded');
+        log.debug('onNegotiationNeeded calling handleNegotiationNeeded');
         perfectNegotiation.handleNegotiationNeeded();
       }
     },
@@ -147,24 +149,24 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   // Signaling (WebSocket mode)
   const signaling = useSignaling({
     onMessage: (message: SignalingMessage) => {
-      console.log('[Signaling] Received message:', message.type);
+      log.debug('Signaling received message:', message.type);
       switch (message.type) {
         case 'video-offer': {
           const currentPc = webrtc.getPc();
           if (currentPc && currentPc.signalingState !== 'closed') {
-            console.log('[Signaling] Handling via Perfect Negotiation');
+            log.debug('Signaling handling via Perfect Negotiation');
             perfectNegotiationRef.current?.handleSignalingMessage({
               description: message.sdp,
             });
           } else {
-            console.log('[Signaling] Setting incoming call from:', message.from);
+            log.debug('Signaling setting incoming call from:', message.from);
             setIncomingCall({ from: message.from, sdp: message.sdp });
             setRemotePeerId(message.from);
           }
           break;
         }
         case 'video-answer':
-          console.log('[Signaling] Handling video answer');
+          log.debug('Signaling handling video answer');
           perfectNegotiationRef.current?.handleSignalingMessage({
             description: message.sdp,
           });
@@ -172,10 +174,10 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         case 'new-ice-candidate': {
           const currentPc = webrtc.getPc();
           if (!currentPc || currentPc.signalingState === 'closed') {
-            console.log('[Signaling] Queuing ICE candidate');
+            log.debug('Signaling queuing ICE candidate');
             pendingCandidatesRef.current.push(message.candidate);
           } else {
-            console.log('[Signaling] Handling ICE candidate');
+            log.debug('Signaling handling ICE candidate');
             perfectNegotiationRef.current?.handleSignalingMessage({
               candidate: message.candidate,
             });
@@ -183,22 +185,22 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
           break;
         }
         case 'hang-up':
-          console.log('[Signaling] Handling hang-up');
+          log.debug('Signaling handling hang-up');
           hangUpRef.current();
           break;
       }
     },
     onPeerJoined: (peerId) => {
-      console.log('Peer joined:', peerId);
+      log.info('Peer joined:', peerId);
     },
     onPeerLeft: (peerId) => {
-      console.log('Peer left:', peerId);
+      log.info('Peer left:', peerId);
       if (peerId === remotePeerId) {
         hangUpRef.current();
       }
     },
     onError: (error) => {
-      console.error('Signaling error:', error);
+      log.error('Signaling error:', error);
     },
   });
 
@@ -249,7 +251,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       setManualIsGathering(false);
       return sdpJson;
     } catch (err) {
-      console.error('Failed to generate offer:', err);
+      log.error('manualGenerateOffer: Failed:', err);
       setManualIsGathering(false);
       return null;
     }
@@ -280,7 +282,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       setManualIsGathering(false);
       return sdpJson;
     } catch (err) {
-      console.error('Failed to generate answer:', err);
+      log.error('manualGenerateAnswer: Failed:', err);
       setManualIsGathering(false);
       return null;
     }
@@ -304,7 +306,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
 
       return true;
     } catch (err) {
-      console.error('Failed to apply remote SDP:', err);
+      log.error('manualApplyRemoteSDP: Failed:', err);
       return false;
     }
   }, [webrtc]);
@@ -347,36 +349,34 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   // Start a call
   const callPeer = useCallback(
     async (targetPeerId: string) => {
-      console.log('[callPeer] Starting call to:', targetPeerId);
+      log.info('callPeer: Starting call to:', targetPeerId);
       isCallingRef.current = true;
 
       try {
         setRemotePeerId(targetPeerId);
         remotePeerIdRef.current = targetPeerId;
 
-        console.log('[callPeer] Creating peer connection');
+        log.debug('callPeer: Creating peer connection');
         const pc = webrtc.createConnection();
 
-        console.log('[callPeer] Creating data channel');
+        log.debug('callPeer: Creating data channel');
         dataChannel.createChannel(pc);
 
-        console.log('[callPeer] Starting media');
+        log.debug('callPeer: Starting media');
         const mediaResult = await media.startMedia();
         if (mediaResult.success) {
           const stream = mediaResult.data;
-          console.log('[callPeer] Adding tracks:', stream.getTracks().length);
-          stream.getTracks().forEach((track) => {
-            pc.addTrack(track, stream);
-          });
+          log.debug('callPeer: Adding tracks:', stream.getTracks().length);
+          addTracksWithDeduplication(pc, stream);
         }
 
-        console.log('[callPeer] Creating offer');
+        log.debug('callPeer: Creating offer');
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
-        console.log('[callPeer] Sending offer');
+        log.debug('callPeer: Sending offer');
         signaling.sendOffer(targetPeerId, pc.localDescription!);
 
-        console.log('[callPeer] Complete');
+        log.info('callPeer: Complete');
       } finally {
         isCallingRef.current = false;
       }
@@ -387,54 +387,52 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   // Answer an incoming call
   const answerCall = useCallback(async () => {
     const currentIncomingCall = incomingCallRef.current;
-    console.log('[answerCall] Starting');
+    log.info('answerCall: Starting');
     if (!currentIncomingCall) return;
 
     isAnsweringRef.current = true;
-    console.log('[answerCall] isAnsweringRef set to true');
+    log.debug('answerCall: isAnsweringRef set to true');
 
     try {
-      console.log('[answerCall] Creating peer connection');
+      log.debug('answerCall: Creating peer connection');
       const pc = webrtc.createConnection();
 
-      console.log('[answerCall] Starting media');
+      log.debug('answerCall: Starting media');
       const mediaResult = await media.startMedia();
       if (mediaResult.success) {
         const stream = mediaResult.data;
-        console.log('[answerCall] Adding tracks:', stream.getTracks().length);
-        stream.getTracks().forEach((track) => {
-          pc.addTrack(track, stream);
-        });
+        log.debug('answerCall: Adding tracks:', stream.getTracks().length);
+        addTracksWithDeduplication(pc, stream);
       }
 
-      console.log('[answerCall] Setting remote description');
+      log.debug('answerCall: Setting remote description');
       await pc.setRemoteDescription(currentIncomingCall.sdp);
 
       if (pendingCandidatesRef.current.length > 0) {
-        console.log('[answerCall] Adding queued ICE candidates');
+        log.debug('answerCall: Adding queued ICE candidates');
         for (const candidate of pendingCandidatesRef.current) {
           await pc.addIceCandidate(candidate);
         }
         pendingCandidatesRef.current = [];
       }
 
-      console.log('[answerCall] Creating answer');
+      log.debug('answerCall: Creating answer');
       const answer = await pc.createAnswer();
-      console.log('[answerCall] Setting local description');
+      log.debug('answerCall: Setting local description');
       await pc.setLocalDescription(answer);
 
       if (pc.localDescription) {
-        console.log('[answerCall] Sending answer');
+        log.debug('answerCall: Sending answer');
         signaling.sendAnswer(currentIncomingCall.from, pc.localDescription);
       }
 
       setIncomingCall(null);
-      console.log('[answerCall] Complete');
+      log.info('answerCall: Complete');
     } catch (err) {
-      console.error('[answerCall] Failed:', err);
+      log.error('answerCall: Failed:', err);
     } finally {
       isAnsweringRef.current = false;
-      console.log('[answerCall] isAnsweringRef set to false');
+      log.debug('answerCall: isAnsweringRef set to false');
     }
   }, [webrtc, media, signaling]);
 

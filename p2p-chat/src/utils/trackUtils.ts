@@ -1,5 +1,20 @@
 // Track management utilities
 
+import { loggers } from './logger';
+
+const log = loggers.trackUtils;
+
+/**
+ * Stop all tracks in a MediaStream.
+ */
+export function stopAllTracks(stream: MediaStream | null): void {
+  if (!stream) return;
+  stream.getTracks().forEach((track) => {
+    track.stop();
+    log.debug('Stopped track:', track.kind);
+  });
+}
+
 /**
  * Add tracks from a MediaStream to a PeerConnection with deduplication.
  * Prevents adding the same track multiple times.
@@ -15,9 +30,9 @@ export function addTracksWithDeduplication(
   stream.getTracks().forEach((track) => {
     if (!existingTracks.has(track)) {
       pc.addTrack(track, stream);
-      console.log('[trackUtils] Added track:', track.kind);
+      log.debug('Added track:', track.kind);
     } else {
-      console.log('[trackUtils] Track already added, skipping:', track.kind);
+      log.debug('Track already added, skipping:', track.kind);
     }
   });
 }
@@ -28,7 +43,7 @@ export function addTracksWithDeduplication(
 export function removeAllTracks(pc: RTCPeerConnection): void {
   pc.getSenders().forEach((sender) => {
     if (sender.track) {
-      console.log('[trackUtils] Removing track:', sender.track.kind);
+      log.debug('Removing track:', sender.track.kind);
       pc.removeTrack(sender);
     }
   });

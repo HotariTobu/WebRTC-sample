@@ -1,5 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
 import { useLatestRef } from './useLatestRef';
+import { loggers } from '@/utils';
+
+const log = loggers.perfectNegotiation;
 
 /**
  * Function type for sending signaling messages.
@@ -42,25 +45,25 @@ export function usePerfectNegotiation({
   // Handle negotiation needed event
   const handleNegotiationNeeded = useCallback(async () => {
     const currentPc = getPcRef.current();
-    console.log('[handleNegotiationNeeded] Starting, PC:', currentPc?.signalingState);
+    log.debug('handleNegotiationNeeded: Starting, PC:', currentPc?.signalingState);
     if (!currentPc || currentPc.signalingState === 'closed') {
-      console.log('[handleNegotiationNeeded] Skipped - no PC or closed');
+      log.debug('handleNegotiationNeeded: Skipped - no PC or closed');
       return;
     }
 
     try {
       setMakingOffer(true);
       makingOfferRef.current = true;
-      console.log('[handleNegotiationNeeded] Creating offer via setLocalDescription');
+      log.debug('handleNegotiationNeeded: Creating offer via setLocalDescription');
       // setLocalDescription() without arguments creates offer automatically
       await currentPc.setLocalDescription();
-      console.log('[handleNegotiationNeeded] Local description set:', currentPc.localDescription?.type);
+      log.debug('handleNegotiationNeeded: Local description set:', currentPc.localDescription?.type);
       if (currentPc.localDescription) {
-        console.log('[handleNegotiationNeeded] Sending description');
+        log.debug('handleNegotiationNeeded: Sending description');
         sendSignalingMessageRef.current({ description: currentPc.localDescription });
       }
     } catch (err) {
-      console.error('[handleNegotiationNeeded] Negotiation failed:', err);
+      log.error('handleNegotiationNeeded: Negotiation failed:', err);
     } finally {
       setMakingOffer(false);
       makingOfferRef.current = false;
@@ -71,9 +74,9 @@ export function usePerfectNegotiation({
   const handleSignalingMessage = useCallback(
     async (message: { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }) => {
       const currentPc = getPcRef.current();
-      console.log('[handleSignalingMessage] Starting, PC state:', currentPc?.signalingState, 'message:', message.description?.type || 'candidate');
+      log.debug('handleSignalingMessage: Starting, PC state:', currentPc?.signalingState, 'message:', message.description?.type || 'candidate');
       if (!currentPc || currentPc.signalingState === 'closed') {
-        console.log('[handleSignalingMessage] Skipped - no PC or closed');
+        log.debug('handleSignalingMessage: Skipped - no PC or closed');
         return;
       }
 
@@ -91,30 +94,30 @@ export function usePerfectNegotiation({
           // Impolite peer ignores collision offers
           ignoreOfferRef.current = !politeRef.current && offerCollision;
           if (ignoreOfferRef.current) {
-            console.log('[handleSignalingMessage] Ignoring colliding offer (impolite peer)');
+            log.debug('handleSignalingMessage: Ignoring colliding offer (impolite peer)');
             return;
           }
 
           // Track if we're setting a remote answer
-          console.log('[handleSignalingMessage] Setting remote description:', description.type);
+          log.debug('handleSignalingMessage: Setting remote description:', description.type);
           isSettingRemoteAnswerPendingRef.current = description.type === 'answer';
           await currentPc.setRemoteDescription(description);
           isSettingRemoteAnswerPendingRef.current = false;
-          console.log('[handleSignalingMessage] Remote description set, signalingState:', currentPc.signalingState);
+          log.debug('handleSignalingMessage: Remote description set, signalingState:', currentPc.signalingState);
 
           // If we received an offer, create and send answer
           if (description.type === 'offer') {
-            console.log('[handleSignalingMessage] Creating answer');
+            log.debug('handleSignalingMessage: Creating answer');
             // setLocalDescription() without arguments creates answer automatically
             await currentPc.setLocalDescription();
             if (currentPc.localDescription) {
-              console.log('[handleSignalingMessage] Sending answer');
+              log.debug('handleSignalingMessage: Sending answer');
               sendSignalingMessageRef.current({ description: currentPc.localDescription });
             }
           }
         } else if (candidate) {
           try {
-            console.log('[handleSignalingMessage] Adding ICE candidate');
+            log.debug('handleSignalingMessage: Adding ICE candidate');
             await currentPc.addIceCandidate(candidate);
           } catch (err) {
             // Ignore errors from candidates that belong to ignored offers
@@ -124,7 +127,7 @@ export function usePerfectNegotiation({
           }
         }
       } catch (err) {
-        console.error('[handleSignalingMessage] Signaling message handling failed:', err);
+        log.error('handleSignalingMessage: Signaling message handling failed:', err);
       }
     },
     [getPcRef, politeRef, sendSignalingMessageRef]

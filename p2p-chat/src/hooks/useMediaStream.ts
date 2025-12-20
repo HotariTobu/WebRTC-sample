@@ -7,6 +7,9 @@ import {
   failure,
   createWebRTCError,
 } from '@/types/result';
+import { stopAllTracks, addTracksWithDeduplication, loggers } from '@/utils';
+
+const log = loggers.media;
 
 interface UseMediaStreamOptions {
   pc: RTCPeerConnection | null;
@@ -72,7 +75,7 @@ export function useMediaStream({ pc }: UseMediaStreamOptions): UseMediaStreamRet
         }
 
         setMediaError(message);
-        console.error('Media error:', err);
+        log.error('Media error:', err);
         return failure(createWebRTCError(code, message, err));
       }
     },
@@ -81,13 +84,9 @@ export function useMediaStream({ pc }: UseMediaStreamOptions): UseMediaStreamRet
 
   // Stop all local media tracks
   const stopMedia = useCallback(() => {
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((track) => {
-        track.stop();
-      });
-      localStreamRef.current = null;
-      setLocalStream(null);
-    }
+    stopAllTracks(localStreamRef.current);
+    localStreamRef.current = null;
+    setLocalStream(null);
   }, []);
 
   // Toggle audio on/off
@@ -115,10 +114,7 @@ export function useMediaStream({ pc }: UseMediaStreamOptions): UseMediaStreamRet
   // Add local tracks to peer connection
   const addTracksToConnection = useCallback(() => {
     if (!pc || !localStreamRef.current) return;
-
-    localStreamRef.current.getTracks().forEach((track) => {
-      pc.addTrack(track, localStreamRef.current!);
-    });
+    addTracksWithDeduplication(pc, localStreamRef.current);
   }, [pc]);
 
   // Set remote stream from track event
@@ -129,11 +125,7 @@ export function useMediaStream({ pc }: UseMediaStreamOptions): UseMediaStreamRet
   // Cleanup on unmount
   useEffect(() => {
     return () => {
-      if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach((track) => {
-          track.stop();
-        });
-      }
+      stopAllTracks(localStreamRef.current);
     };
   }, []);
 
