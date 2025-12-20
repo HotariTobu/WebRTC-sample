@@ -18,6 +18,8 @@ interface UseSignalingReturn {
   isConnected: boolean;
   localPeerId: string | null;
   remotePeers: string[];
+  error: string | null;
+  clearError: () => void;
   connect: (peerId: string) => void;
   disconnect: () => void;
   sendOffer: (target: string, sdp: RTCSessionDescriptionInit) => void;
@@ -39,6 +41,12 @@ export function useSignaling(options: UseSignalingOptions = {}): UseSignalingRet
   const [isConnected, setIsConnected] = useState(false);
   const [localPeerId, setLocalPeerId] = useState<string | null>(null);
   const [remotePeers, setRemotePeers] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  // Clear error state
+  const clearError = useCallback(() => {
+    setError(null);
+  }, []);
 
   // Keep refs for callbacks to avoid stale closures
   const onMessageRef = useLatestRef(onMessage);
@@ -97,6 +105,7 @@ export function useSignaling(options: UseSignalingOptions = {}): UseSignalingRet
               break;
 
             case 'error':
+              setError(message.message);
               onErrorRef.current?.(message.message);
               break;
 
@@ -106,7 +115,9 @@ export function useSignaling(options: UseSignalingOptions = {}): UseSignalingRet
       };
 
       ws.onerror = () => {
-        onErrorRef.current?.('WebSocket connection error');
+        const errorMessage = 'WebSocket connection error';
+        setError(errorMessage);
+        onErrorRef.current?.(errorMessage);
       };
 
       ws.onclose = () => {
@@ -172,6 +183,8 @@ export function useSignaling(options: UseSignalingOptions = {}): UseSignalingRet
     isConnected,
     localPeerId,
     remotePeers,
+    error,
+    clearError,
     connect,
     disconnect,
     sendOffer,

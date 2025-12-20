@@ -1,5 +1,11 @@
 import { useCallback, useState } from 'react';
-import { waitForIceGathering, loggers, parseSDPJson, parseCandidateJson } from '@/utils';
+import {
+  addTracksWithDeduplication,
+  waitForIceGathering,
+  loggers,
+  parseSDPJson,
+  parseCandidateJson,
+} from '@/utils';
 import {
   type Result,
   type WebRTCError,
@@ -11,44 +17,95 @@ import {
 const log = loggers.manualSignaling;
 
 interface UseManualSignalingOptions {
-  pc: RTCPeerConnection | null;
+  /** Get current peer connection */
+  getPc: () => RTCPeerConnection | null;
+  /** Create new peer connection */
+  createConnection: () => RTCPeerConnection;
+  /** Create data channel on peer connection */
+  createDataChannel: (pc: RTCPeerConnection) => void;
+  /** Start media and get stream */
+  startMedia: () => Promise<Result<MediaStream, WebRTCError>>;
+  /** Pending ICE candidates ref for processing after remote description */
+  pendingCandidatesRef: React.MutableRefObject<RTCIceCandidateInit[]>;
+  /** Called when remote description is set */
   onRemoteDescriptionSet?: () => void;
 }
 
 interface UseManualSignalingReturn {
+  /** Current local SDP JSON string */
   localSDP: string;
+  /** Collected ICE candidates */
   iceCandidates: RTCIceCandidateInit[];
+  /** Whether ICE gathering is in progress */
   isGathering: boolean;
+  /** Generate offer and return SDP JSON */
   generateOffer: () => Promise<Result<string, WebRTCError>>;
+  /** Generate answer and return SDP JSON */
   generateAnswer: () => Promise<Result<string, WebRTCError>>;
-  applyRemoteSDP: (sdp: string) => Promise<Result<void, WebRTCError>>;
+  /** Apply remote SDP from JSON string */
+  applyRemoteSDP: (sdpJson: string) => Promise<Result<void, WebRTCError>>;
+  /** Add remote ICE candidate from JSON string */
   addRemoteCandidate: (candidateJson: string) => Promise<Result<void, WebRTCError>>;
+  /** Collect ICE candidate for manual exchange */
   collectIceCandidate: (candidate: RTCIceCandidate) => void;
+  /** Clear all state */
   clearState: () => void;
 }
 
+/**
+ * Unified hook for manual SDP exchange signaling mode.
+ * Handles offer/answer generation, remote SDP application, and ICE candidate management.
+ */
 export function useManualSignaling({
-  pc,
+  getPc,
+  createConnection,
+  createDataChannel,
+  startMedia,
+  pendingCandidatesRef,
   onRemoteDescriptionSet,
 }: UseManualSignalingOptions): UseManualSignalingReturn {
   const [localSDP, setLocalSDP] = useState('');
   const [iceCandidates, setIceCandidates] = useState<RTCIceCandidateInit[]>([]);
   const [isGathering, setIsGathering] = useState(false);
 
+  // Ensure peer connection exists, create if needed
+  const ensurePeerConnection = useCallback(
+    (createDataChannelOnNew: boolean): RTCPeerConnection => {
+      let pc = getPc();
+      if (!pc || pc.signalingState === 'closed') {
+        pc = createConnection();
+        if (createDataChannelOnNew) {
+          createDataChannel(pc);
+        }
+      }
+      return pc;
+    },
+    [getPc, createConnection, createDataChannel]
+  );
+
+  // Start media and add tracks to peer connection
+  const prepareMediaTracks = useCallback(
+    async (pc: RTCPeerConnection): Promise<void> => {
+      const mediaResult = await startMedia();
+      if (mediaResult.success) {
+        addTracksWithDeduplication(pc, mediaResult.data);
+      }
+    },
+    [startMedia]
+  );
+
   // Generate an offer and return it as JSON string
   const generateOffer = useCallback(async (): Promise<Result<string, WebRTCError>> => {
-    if (!pc) {
-      return failure(createWebRTCError('PEER_CONNECTION_FAILED', 'No peer connection available'));
-    }
-
     try {
       setIsGathering(true);
       setIceCandidates([]);
 
+      const pc = ensurePeerConnection(true);
+      await prepareMediaTracks(pc);
+
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
 
-      // Wait for ICE gathering to complete or timeout
       await waitForIceGathering(pc);
 
       const sdpJson = JSON.stringify(pc.localDescription);
@@ -61,22 +118,20 @@ export function useManualSignaling({
       setIsGathering(false);
       return failure(createWebRTCError('SDP_GENERATION_ERROR', 'Failed to generate offer', err));
     }
-  }, [pc]);
+  }, [ensurePeerConnection, prepareMediaTracks]);
 
   // Generate an answer and return it as JSON string
   const generateAnswer = useCallback(async (): Promise<Result<string, WebRTCError>> => {
-    if (!pc) {
-      return failure(createWebRTCError('PEER_CONNECTION_FAILED', 'No peer connection available'));
-    }
-
     try {
       setIsGathering(true);
       setIceCandidates([]);
 
+      const pc = ensurePeerConnection(false);
+      await prepareMediaTracks(pc);
+
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
 
-      // Wait for ICE gathering to complete or timeout
       await waitForIceGathering(pc);
 
       const sdpJson = JSON.stringify(pc.localDescription);
@@ -89,15 +144,11 @@ export function useManualSignaling({
       setIsGathering(false);
       return failure(createWebRTCError('SDP_GENERATION_ERROR', 'Failed to generate answer', err));
     }
-  }, [pc]);
+  }, [ensurePeerConnection, prepareMediaTracks]);
 
   // Apply remote SDP from JSON string
   const applyRemoteSDP = useCallback(
     async (sdpJson: string): Promise<Result<void, WebRTCError>> => {
-      if (!pc) {
-        return failure({ code: 'PEER_CONNECTION_FAILED', message: 'No peer connection available' });
-      }
-
       const parseResult = parseSDPJson(sdpJson);
       if (!parseResult.success) {
         log.error('Failed to parse remote SDP', parseResult.error.message);
@@ -105,22 +156,31 @@ export function useManualSignaling({
       }
 
       try {
+        const pc = ensurePeerConnection(false);
         await pc.setRemoteDescription(parseResult.data);
+
+        // Apply pending ICE candidates
+        for (const candidate of pendingCandidatesRef.current) {
+          await pc.addIceCandidate(candidate);
+        }
+        pendingCandidatesRef.current = [];
+
         onRemoteDescriptionSet?.();
         return success(undefined);
       } catch (err) {
         log.error('Failed to apply remote SDP', err);
-        return failure({ code: 'SDP_PARSE_ERROR', message: 'Failed to apply remote SDP' });
+        return failure(createWebRTCError('SDP_PARSE_ERROR', 'Failed to apply remote SDP', err));
       }
     },
-    [pc, onRemoteDescriptionSet]
+    [ensurePeerConnection, pendingCandidatesRef, onRemoteDescriptionSet]
   );
 
   // Add a remote ICE candidate from JSON string
   const addRemoteCandidate = useCallback(
     async (candidateJson: string): Promise<Result<void, WebRTCError>> => {
+      const pc = getPc();
       if (!pc) {
-        return failure({ code: 'PEER_CONNECTION_FAILED', message: 'No peer connection available' });
+        return failure(createWebRTCError('PEER_CONNECTION_FAILED', 'No peer connection available'));
       }
 
       const parseResult = parseCandidateJson(candidateJson);
@@ -134,10 +194,12 @@ export function useManualSignaling({
         return success(undefined);
       } catch (err) {
         log.error('Failed to add remote candidate', err);
-        return failure({ code: 'SIGNALING_MESSAGE_PARSE_ERROR', message: 'Failed to add remote candidate' });
+        return failure(
+          createWebRTCError('SIGNALING_MESSAGE_PARSE_ERROR', 'Failed to add remote candidate', err)
+        );
       }
     },
-    [pc]
+    [getPc]
   );
 
   // Collect ICE candidate for manual exchange

@@ -132,3 +132,79 @@ export function guardedNegotiationHandler(
 ): () => void {
   return createGuardedHandler(pc, handler, { checkSignalingState: true });
 }
+
+/**
+ * Callbacks for setting up RTCPeerConnection event handlers.
+ */
+export interface PeerConnectionHandlerCallbacks {
+  onConnectionStateChange?: (state: RTCPeerConnectionState) => void;
+  onIceGatheringStateChange?: (state: RTCIceGatheringState) => void;
+  onSignalingStateChange?: (state: RTCSignalingState) => void;
+  onIceCandidate?: (candidate: RTCIceCandidate | null) => void;
+  onTrack?: (event: RTCTrackEvent) => void;
+  onDataChannel?: (event: RTCDataChannelEvent) => void;
+  onNegotiationNeeded?: () => void;
+  onIceConnectionStateChange?: (state: RTCIceConnectionState) => void;
+}
+
+/**
+ * Sets up all event handlers on a RTCPeerConnection with guards.
+ * Each handler is wrapped to prevent execution after connection is closed.
+ */
+export function setupPeerConnectionHandlers(
+  pc: RTCPeerConnection,
+  callbacks: PeerConnectionHandlerCallbacks
+): void {
+  const {
+    onConnectionStateChange,
+    onIceGatheringStateChange,
+    onSignalingStateChange,
+    onIceCandidate,
+    onTrack,
+    onDataChannel,
+    onNegotiationNeeded,
+    onIceConnectionStateChange,
+  } = callbacks;
+
+  if (onConnectionStateChange) {
+    pc.onconnectionstatechange = guardedConnectionStateHandler(pc, () => {
+      onConnectionStateChange(pc.connectionState);
+    });
+  }
+
+  if (onIceGatheringStateChange) {
+    pc.onicegatheringstatechange = guardedIceGatheringHandler(pc, () => {
+      onIceGatheringStateChange(pc.iceGatheringState);
+    });
+  }
+
+  if (onSignalingStateChange) {
+    pc.onsignalingstatechange = guardedSignalingStateHandler(pc, () => {
+      onSignalingStateChange(pc.signalingState);
+    });
+  }
+
+  if (onIceCandidate) {
+    pc.onicecandidate = guardedIceCandidateHandler(pc, (event) => {
+      onIceCandidate(event.candidate);
+    });
+  }
+
+  if (onTrack) {
+    pc.ontrack = guardedTrackHandler(pc, onTrack);
+  }
+
+  if (onDataChannel) {
+    pc.ondatachannel = guardedDataChannelHandler(pc, onDataChannel);
+  }
+
+  if (onNegotiationNeeded) {
+    pc.onnegotiationneeded = guardedNegotiationHandler(pc, onNegotiationNeeded);
+  }
+
+  if (onIceConnectionStateChange) {
+    pc.oniceconnectionstatechange = guardedConnectionStateHandler(pc, () => {
+      onIceConnectionStateChange(pc.iceConnectionState);
+    });
+  }
+}

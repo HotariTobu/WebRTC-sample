@@ -35,7 +35,9 @@ export {
   guardedTrackHandler,
   guardedDataChannelHandler,
   guardedNegotiationHandler,
+  setupPeerConnectionHandlers,
 } from './peerConnectionUtils';
+export type { PeerConnectionHandlerCallbacks } from './peerConnectionUtils';
 
 export {
   parseSignalingMessage,

@@ -4,13 +4,7 @@ import type { ConnectionState } from '@/types/signaling';
 import { useLatestRef } from './useLatestRef';
 import {
   clearAllEventHandlers,
-  guardedConnectionStateHandler,
-  guardedIceGatheringHandler,
-  guardedSignalingStateHandler,
-  guardedIceCandidateHandler,
-  guardedTrackHandler,
-  guardedDataChannelHandler,
-  guardedNegotiationHandler,
+  setupPeerConnectionHandlers,
   loggers,
 } from '@/utils';
 
@@ -75,46 +69,33 @@ export function usePeerConnection(
     pcRef.current = newPc;
     setPc(newPc);
 
-    // Connection state change handler
-    newPc.onconnectionstatechange = guardedConnectionStateHandler(newPc, () => {
-      const state = newPc.connectionState as ConnectionState;
-      setConnectionState(state);
-      onConnectionStateChangeRef.current?.(state);
-    });
-
-    // ICE gathering state change handler
-    newPc.onicegatheringstatechange = guardedIceGatheringHandler(newPc, () => {
-      setIceGatheringState(newPc.iceGatheringState);
-    });
-
-    // Signaling state change handler
-    newPc.onsignalingstatechange = guardedSignalingStateHandler(newPc, () => {
-      setSignalingState(newPc.signalingState);
-    });
-
-    // ICE candidate handler
-    newPc.onicecandidate = guardedIceCandidateHandler(newPc, (event) => {
-      onIceCandidateRef.current?.(event.candidate);
-    });
-
-    // Track handler (for receiving remote media)
-    newPc.ontrack = guardedTrackHandler(newPc, (event) => {
-      onTrackRef.current?.(event);
-    });
-
-    // Data channel handler (for receiving data channels)
-    newPc.ondatachannel = guardedDataChannelHandler(newPc, (event) => {
-      onDataChannelRef.current?.(event);
-    });
-
-    // Negotiation needed handler
-    newPc.onnegotiationneeded = guardedNegotiationHandler(newPc, () => {
-      onNegotiationNeededRef.current?.();
-    });
-
-    // ICE connection state change handler
-    newPc.oniceconnectionstatechange = guardedConnectionStateHandler(newPc, () => {
-      log.debug('ICE connection state:', newPc.iceConnectionState);
+    // Set up all event handlers using the utility
+    setupPeerConnectionHandlers(newPc, {
+      onConnectionStateChange: (state) => {
+        setConnectionState(state as ConnectionState);
+        onConnectionStateChangeRef.current?.(state as ConnectionState);
+      },
+      onIceGatheringStateChange: (state) => {
+        setIceGatheringState(state);
+      },
+      onSignalingStateChange: (state) => {
+        setSignalingState(state);
+      },
+      onIceCandidate: (candidate) => {
+        onIceCandidateRef.current?.(candidate);
+      },
+      onTrack: (event) => {
+        onTrackRef.current?.(event);
+      },
+      onDataChannel: (event) => {
+        onDataChannelRef.current?.(event);
+      },
+      onNegotiationNeeded: () => {
+        onNegotiationNeededRef.current?.();
+      },
+      onIceConnectionStateChange: (state) => {
+        log.debug('ICE connection state:', state);
+      },
     });
 
     setConnectionState('new');

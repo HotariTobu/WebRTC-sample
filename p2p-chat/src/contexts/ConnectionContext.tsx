@@ -15,36 +15,14 @@ import { useSignaling } from '@/hooks/useSignaling';
 import { useManualSignaling } from '@/hooks/useManualSignaling';
 import { usePerfectNegotiation } from '@/hooks/usePerfectNegotiation';
 import { useCallController } from '@/hooks/useCallController';
-import { useManualSignalingController } from '@/hooks/useManualSignalingController';
 import { generatePeerId, loggers } from '@/utils';
 import type { ChatMessage, SignalingMessage, SignalingMode, ConnectionState } from '@/types/signaling';
 import type { Result, WebRTCError } from '@/types/result';
 
 const log = loggers.context;
 
-interface ConnectionContextValue {
-  // Connection state
-  connectionState: ConnectionState;
-  isConnected: boolean;
-  signalingMode: SignalingMode;
-  setSignalingMode: (mode: SignalingMode) => void;
-
-  // Peer info
-  localPeerId: string;
-  remotePeerId: string | null;
-  remotePeers: string[];
-
-  // Signaling
-  isSignalingConnected: boolean;
-  connectToSignalingServer: (peerId: string) => void;
-  disconnectFromSignalingServer: () => void;
-
-  // Connection
-  callPeer: (remotePeerId: string) => Promise<void>;
-  answerCall: () => Promise<void>;
-  hangUp: () => void;
-
-  // Media
+// Sub-context value types for granular access
+interface MediaContextValue {
   localStream: MediaStream | null;
   remoteStream: MediaStream | null;
   isAudioEnabled: boolean;
@@ -54,13 +32,16 @@ interface ConnectionContextValue {
   toggleAudio: () => void;
   toggleVideo: () => void;
   mediaError: string | null;
+}
 
-  // Chat
-  messages: ChatMessage[];
-  sendMessage: (content: string) => void;
-  clearMessages: () => void;
-
-  // Manual signaling
+interface SignalingContextValue {
+  signalingMode: SignalingMode;
+  setSignalingMode: (mode: SignalingMode) => void;
+  isSignalingConnected: boolean;
+  signalingError: string | null;
+  remotePeers: string[];
+  connectToSignalingServer: (peerId: string) => void;
+  disconnectFromSignalingServer: () => void;
   localSDP: string;
   iceCandidates: RTCIceCandidateInit[];
   isGathering: boolean;
@@ -68,13 +49,39 @@ interface ConnectionContextValue {
   generateAnswer: () => Promise<string | null>;
   applyRemoteSDP: (sdp: string) => Promise<boolean>;
   addRemoteCandidate: (candidateJson: string) => Promise<Result<void, WebRTCError>>;
+}
 
-  // Incoming call
+interface CallContextValue {
+  connectionState: ConnectionState;
+  isConnected: boolean;
+  localPeerId: string;
+  remotePeerId: string | null;
+  callPeer: (remotePeerId: string) => Promise<void>;
+  answerCall: () => Promise<void>;
+  hangUp: () => void;
   incomingCall: { from: string; sdp: RTCSessionDescriptionInit } | null;
   acceptCall: () => Promise<void>;
   rejectCall: () => void;
 }
 
+interface ChatContextValue {
+  messages: ChatMessage[];
+  sendMessage: (content: string) => void;
+  clearMessages: () => void;
+}
+
+// Combined context value (backwards compatible)
+interface ConnectionContextValue extends
+  MediaContextValue,
+  Omit<SignalingContextValue, 'signalingError'>,
+  CallContextValue,
+  ChatContextValue {}
+
+// Separate contexts for granular access
+const MediaContext = createContext<MediaContextValue | null>(null);
+const SignalingContextInternal = createContext<SignalingContextValue | null>(null);
+const CallContextInternal = createContext<CallContextValue | null>(null);
+const ChatContext = createContext<ChatContextValue | null>(null);
 const ConnectionContext = createContext<ConnectionContextValue | null>(null);
 
 export function ConnectionProvider({ children }: { children: ReactNode }) {
@@ -197,28 +204,33 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     mediaRef.current = media;
   }, [media]);
 
-  // Manual signaling (low-level)
+  // Manual signaling (unified hook)
   const manualSignaling = useManualSignaling({
-    pc: webrtc.pc,
-    onRemoteDescriptionSet: () => {
-      pendingCandidatesRef.current.forEach((candidate) => {
-        webrtc.pc?.addIceCandidate(candidate);
-      });
-      pendingCandidatesRef.current = [];
-    },
-  });
-  useEffect(() => {
-    manualSignalingRef.current = manualSignaling;
-  }, [manualSignaling]);
-
-  // Manual signaling controller (high-level)
-  const manualController = useManualSignalingController({
     getPc: webrtc.getPc,
     createConnection: webrtc.createConnection,
     createDataChannel: dataChannel.createChannel,
     startMedia: media.startMedia,
     pendingCandidatesRef,
   });
+  useEffect(() => {
+    manualSignalingRef.current = manualSignaling;
+  }, [manualSignaling]);
+
+  // Wrapper functions for backwards compatibility (Result -> simple types)
+  const generateOfferWrapper = useCallback(async (): Promise<string | null> => {
+    const result = await manualSignaling.generateOffer();
+    return result.success ? result.data : null;
+  }, [manualSignaling]);
+
+  const generateAnswerWrapper = useCallback(async (): Promise<string | null> => {
+    const result = await manualSignaling.generateAnswer();
+    return result.success ? result.data : null;
+  }, [manualSignaling]);
+
+  const applyRemoteSDPWrapper = useCallback(async (sdp: string): Promise<boolean> => {
+    const result = await manualSignaling.applyRemoteSDP(sdp);
+    return result.success;
+  }, [manualSignaling]);
 
   // Call controller
   const callController = useCallController({
@@ -235,7 +247,6 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     signalingMode,
     clearManualState: () => {
       manualSignaling.clearState();
-      manualController.clearState();
     },
   });
 
@@ -289,29 +300,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     [signaling]
   );
 
-  const value: ConnectionContextValue = {
-    // Connection
-    connectionState: webrtc.connectionState,
-    isConnected: webrtc.isConnected,
-    signalingMode,
-    setSignalingMode,
-
-    // Peer info
-    localPeerId,
-    remotePeerId: callController.remotePeerId,
-    remotePeers: signaling.remotePeers,
-
-    // Signaling
-    isSignalingConnected: signaling.isConnected,
-    connectToSignalingServer,
-    disconnectFromSignalingServer,
-
-    // Call control
-    callPeer: callController.callPeer,
-    answerCall: callController.answerCall,
-    hangUp: callController.hangUp,
-
-    // Media
+  // Sub-context values
+  const mediaValue: MediaContextValue = {
     localStream: media.localStream,
     remoteStream: media.remoteStream,
     isAudioEnabled: media.isAudioEnabled,
@@ -321,34 +311,68 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     toggleAudio: media.toggleAudio,
     toggleVideo: media.toggleVideo,
     mediaError: media.mediaError,
+  };
 
-    // Chat
-    messages: dataChannel.messages,
-    sendMessage: dataChannel.sendMessage,
-    clearMessages: dataChannel.clearMessages,
-
-    // Manual signaling
-    localSDP: manualController.localSDP,
+  const signalingValue: SignalingContextValue = {
+    signalingMode,
+    setSignalingMode,
+    isSignalingConnected: signaling.isConnected,
+    signalingError: signaling.error,
+    remotePeers: signaling.remotePeers,
+    connectToSignalingServer,
+    disconnectFromSignalingServer,
+    localSDP: manualSignaling.localSDP,
     iceCandidates: manualSignaling.iceCandidates,
-    isGathering: manualController.isGathering,
-    generateOffer: manualController.generateOffer,
-    generateAnswer: manualController.generateAnswer,
-    applyRemoteSDP: manualController.applyRemoteSDP,
+    isGathering: manualSignaling.isGathering,
+    generateOffer: generateOfferWrapper,
+    generateAnswer: generateAnswerWrapper,
+    applyRemoteSDP: applyRemoteSDPWrapper,
     addRemoteCandidate: manualSignaling.addRemoteCandidate,
+  };
 
-    // Incoming call
+  const callValue: CallContextValue = {
+    connectionState: webrtc.connectionState,
+    isConnected: webrtc.isConnected,
+    localPeerId,
+    remotePeerId: callController.remotePeerId,
+    callPeer: callController.callPeer,
+    answerCall: callController.answerCall,
+    hangUp: callController.hangUp,
     incomingCall: callController.incomingCall,
     acceptCall: callController.acceptCall,
     rejectCall: callController.rejectCall,
   };
 
+  const chatValue: ChatContextValue = {
+    messages: dataChannel.messages,
+    sendMessage: dataChannel.sendMessage,
+    clearMessages: dataChannel.clearMessages,
+  };
+
+  // Combined value for backwards compatibility
+  const value: ConnectionContextValue = {
+    ...mediaValue,
+    ...signalingValue,
+    ...callValue,
+    ...chatValue,
+  };
+
   return (
     <ConnectionContext.Provider value={value}>
-      {children}
+      <MediaContext.Provider value={mediaValue}>
+        <SignalingContextInternal.Provider value={signalingValue}>
+          <CallContextInternal.Provider value={callValue}>
+            <ChatContext.Provider value={chatValue}>
+              {children}
+            </ChatContext.Provider>
+          </CallContextInternal.Provider>
+        </SignalingContextInternal.Provider>
+      </MediaContext.Provider>
     </ConnectionContext.Provider>
   );
 }
 
+// Main hook (backwards compatible)
 // eslint-disable-next-line react-refresh/only-export-components
 export function useConnectionContext() {
   const context = useContext(ConnectionContext);
@@ -357,3 +381,49 @@ export function useConnectionContext() {
   }
   return context;
 }
+
+// Granular hooks for specific functionality
+// eslint-disable-next-line react-refresh/only-export-components
+export function useMediaContext() {
+  const context = useContext(MediaContext);
+  if (!context) {
+    throw new Error('useMediaContext must be used within a ConnectionProvider');
+  }
+  return context;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useSignalingContext() {
+  const context = useContext(SignalingContextInternal);
+  if (!context) {
+    throw new Error('useSignalingContext must be used within a ConnectionProvider');
+  }
+  return context;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useCallContext() {
+  const context = useContext(CallContextInternal);
+  if (!context) {
+    throw new Error('useCallContext must be used within a ConnectionProvider');
+  }
+  return context;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useChatContext() {
+  const context = useContext(ChatContext);
+  if (!context) {
+    throw new Error('useChatContext must be used within a ConnectionProvider');
+  }
+  return context;
+}
+
+// Type exports
+export type {
+  MediaContextValue,
+  SignalingContextValue,
+  CallContextValue,
+  ChatContextValue,
+  ConnectionContextValue,
+};
